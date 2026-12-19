@@ -28,6 +28,8 @@ import type {
   SearchResponse,
   SongDetail,
   SongMeta,
+  SongDbRow,
+  SongDbScanResult,
   SongResult,
   SortKey,
   SortDir,
@@ -93,6 +95,25 @@ const api = {
   enqueueLocalBatch: (paths: string[], targetSubfolder?: string) =>
     ipcRenderer.invoke('jobs:enqueueLocalBatch', paths, targetSubfolder) as Promise<string[]>,
 
+  songDbList: () => ipcRenderer.invoke('songdb:list') as Promise<SongDbRow[]>,
+  songDbScan: (full: boolean) => ipcRenderer.invoke('songdb:scan', full) as Promise<SongDbScanResult>,
+  songDbLastScan: () => ipcRenderer.invoke('songdb:lastScan') as Promise<number | null>,
+  onSongDbProgress: (cb: (p: { done: number; total: number }) => void) => {
+    const handler = (_e: unknown, p: { done: number; total: number }): void => cb(p)
+    ipcRenderer.on('songdb:progress', handler)
+    return () => ipcRenderer.removeListener('songdb:progress', handler)
+  },
+  onSongDbChanged: (cb: () => void) => {
+    const handler = (): void => cb()
+    ipcRenderer.on('songdb:changed', handler)
+    return () => ipcRenderer.removeListener('songdb:changed', handler)
+  },
+  songDbExportYargPlaylist: (absList: string[], name: string, author: string) =>
+    ipcRenderer.invoke('songdb:exportYargPlaylist', absList, name, author) as Promise<{ path: string; count: number; skipped: number } | null>,
+  songDbExportCsv: (absList: string[] | null) => ipcRenderer.invoke('songdb:exportCsv', absList) as Promise<string | null>,
+  songDbSyncVideo: (abs: string) => ipcRenderer.invoke('songdb:syncVideo', abs) as Promise<boolean>,
+  songDbReveal: (abs: string) => ipcRenderer.send('songdb:reveal', abs),
+  songDbGetSetting: (key: string) => ipcRenderer.invoke('songdb:getSetting', key) as Promise<string | null>,
   listSongFolders: () => ipcRenderer.invoke('library:listFolders') as Promise<string[]>,
   ownedSongKeys: () => ipcRenderer.invoke('library:ownedKeys') as Promise<string[]>,
   /** Relativní cesty (k Songs) položek knihovny odpovídajících písni (duplikáty = víc). */

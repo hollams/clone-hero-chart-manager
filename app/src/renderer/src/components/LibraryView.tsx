@@ -7,6 +7,7 @@ import { formatLength, INSTRUMENTS, stripTags } from '../utils'
 import { songFromFolderName } from '../chartmatch'
 import { RichText } from './RichText'
 import { LocalPreview } from './LocalPreview'
+import { SongDbView } from './SongDbView'
 import { DuplicatesView } from './DuplicatesView'
 import { Icon, type IconName } from './Icon'
 import { InstrumentDifficulty } from './InstrumentDifficulty'
@@ -109,7 +110,7 @@ const CARD_ROW_COMPACT = 60
 const VIRT_MIN = 120
 const VIRT_OVERSCAN = 8
 /** Otevřený nástroj knihovny (Setlists / Duplicates) — přežije přepnutí do hledání. */
-let lastTool: 'setlists' | 'duplicates' | null = null
+let lastTool: 'setlists' | 'duplicates' | 'songdb' | null = null
 /** Pohled „All songs“: všechny písně knihovny v jednom plochém seznamu (issue #19, #21). */
 let lastFlat = false
 /** Historie procházení knihovny (složky a nástroje) pro Zpět / Vpřed — boční
@@ -204,7 +205,7 @@ export function LibraryView(): JSX.Element {
     const last = config.libraryLast
     if (last) {
       lastCwd = typeof last.cwd === 'string' ? last.cwd : ''
-      lastTool = last.tool === 'setlists' || last.tool === 'duplicates' ? last.tool : null
+      lastTool = last.tool === 'setlists' || last.tool === 'duplicates' || last.tool === 'songdb' ? last.tool : null
       lastFlat = !!last.allSongs && lastCwd === ''
       lastFiltersOpen = !!last.filtersOpen
       restoredPending = lastCwd !== ''
@@ -260,8 +261,8 @@ export function LibraryView(): JSX.Element {
   const [metaFor, setMetaFor] = useState<{ rel: string; title: string } | null>(null)
   const [playlistFor, setPlaylistFor] = useState<string[] | null>(null)
   // Setlisty a duplicity jsou obrazovky knihovny (dřív modální okna).
-  const [tool, setToolState] = useState<'setlists' | 'duplicates' | null>(lastTool)
-  const setTool = (t: 'setlists' | 'duplicates' | null): void => {
+  const [tool, setToolState] = useState<'setlists' | 'duplicates' | 'songdb' | null>(lastTool)
+  const setTool = (t: 'setlists' | 'duplicates' | 'songdb' | null): void => {
     lastTool = t
     setToolState(t)
   }
@@ -291,7 +292,7 @@ export function LibraryView(): JSX.Element {
     navPos = to
     navFromHistory.current = true
     const key = navHist[to]
-    if (key.startsWith('tool:')) setTool(key.slice(5) as 'setlists' | 'duplicates')
+    if (key.startsWith('tool:')) setTool(key.slice(5) as 'setlists' | 'duplicates' | 'songdb')
     else if (key === 'all') {
       setTool(null)
       void load('', false, true)
@@ -1362,6 +1363,15 @@ export function LibraryView(): JSX.Element {
           <div className="lv__treelabel lv__treelabel--tools">Tools</div>
           <button
             type="button"
+            className={`lv__titem ${tool === 'songdb' ? 'lv__titem--on' : ''}`}
+            onClick={() => setTool('songdb')}
+            title="Every song in one fast, filterable list, with YARG playlists and video sync"
+          >
+            <Icon name="levels" size={15} className="lv__ttool" />
+            <span className="lv__tname">Song database</span>
+          </button>
+          <button
+            type="button"
             className={`lv__titem ${tool === 'setlists' ? 'lv__titem--on' : ''}`}
             onClick={() => setTool('setlists')}
           >
@@ -1458,7 +1468,14 @@ export function LibraryView(): JSX.Element {
         </div>
       </aside>
 
-      {tool === 'setlists' ? (
+      {tool === 'songdb' ? (
+        <SongDbView
+          onReveal={(rel) => {
+            setTool(null)
+            void revealTarget(rel)
+          }}
+        />
+      ) : tool === 'setlists' ? (
         <SetlistsView
           onReveal={(rel) => {
             setTool(null)

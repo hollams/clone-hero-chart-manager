@@ -1,0 +1,367 @@
+/* Song database tool (YARG additions) */
+.sdb__progress {
+  font-size: 12px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.sdb__filters {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 28px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.sdb__search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 0 10px;
+  color: var(--text-dim);
+}
+.sdb__search:focus-within {
+  border-color: rgba(var(--accent-rgb), 0.6);
+}
+.sdb__search input {
+  flex: 1;
+  background: none;
+  border: 0;
+  outline: 0;
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  padding: 9px 0;
+}
+.sdb__x {
+  background: none;
+  border: 0;
+  color: var(--text-faint);
+  cursor: pointer;
+  display: inline-flex;
+  padding: 4px;
+  border-radius: var(--r-sm);
+}
+.sdb__x:hover {
+  color: var(--text);
+  background: var(--panel-hover);
+}
+.sdb__row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sdb__row .ltool__label {
+  margin-right: 2px;
+}
+.sdb__gap {
+  width: 14px;
+}
+.sdb__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  border-radius: var(--r-pill);
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.sdb__chip:hover {
+  color: var(--text);
+  background: var(--panel-hover);
+}
+.sdb__chip--on {
+  color: var(--text);
+  border-color: rgba(var(--accent-rgb), 0.7);
+  background: rgba(var(--accent-rgb), 0.18);
+}
+.sdb__chipn {
+  font-size: 11px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+.sdb__chip--on .sdb__chipn {
+  color: var(--text-dim);
+}
+.sdb__inst {
+  --ic: var(--text-dim);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 26px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.sdb__inst:hover {
+  color: var(--ic);
+}
+.sdb__inst--on {
+  color: var(--ic);
+  border-color: var(--ic);
+  background: color-mix(in srgb, var(--ic) 16%, transparent);
+}
+.sdb__select {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: var(--r-md);
+  padding: 5px 8px;
+  font: inherit;
+  font-size: 12.5px;
+  max-width: 220px;
+}
+.sdb__select option {
+  background: var(--bg-solid);
+}
+.sdb__clear {
+  background: none;
+  border: 0;
+  color: var(--accent-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.sdb__count {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+.sdb__error {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 28px 0;
+  padding: 8px 12px;
+  border-radius: var(--r-md);
+  background: rgba(255, 107, 107, 0.12);
+  color: var(--warn);
+  font-size: 13px;
+}
+.sdb__error .sdb__x {
+  margin-left: auto;
+}
+.sdb__selbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 28px;
+  background: rgba(var(--accent-rgb), 0.08);
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.sdb__selbar > span:first-child {
+  margin-right: 6px;
+}
+.sdb__selclear {
+  margin-left: auto;
+}
+
+/* Table */
+.sdb__table {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 16px 0 28px;
+}
+.sdb__head,
+.sdb__tr {
+  display: grid;
+  grid-template-columns: 28px minmax(120px, 2fr) minmax(100px, 1.4fr) minmax(80px, 1.2fr) minmax(60px, 0.8fr) 44px minmax(60px, 0.9fr) 48px 92px 152px 78px;
+  align-items: center;
+  column-gap: 10px;
+}
+.sdb__head {
+  flex: none;
+  padding: 10px 12px 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+.sdb__th {
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  cursor: pointer;
+  white-space: nowrap;
+}
+span.sdb__th {
+  cursor: default;
+}
+.sdb__th:hover,
+.sdb__th--on {
+  color: var(--text-dim);
+}
+.sdb__arrow {
+  margin-left: 4px;
+  font-size: 9px;
+}
+.sdb__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.sdb__tr {
+  position: absolute;
+  left: 0;
+  right: 0;
+  padding-right: 12px;
+  border-radius: var(--r-sm);
+  cursor: default;
+  font-size: 13px;
+}
+.sdb__tr:hover {
+  background: var(--row-hover);
+}
+.sdb__tr--on {
+  background: rgba(var(--accent-rgb), 0.16);
+}
+.sdb__tr--on:hover {
+  background: rgba(var(--accent-rgb), 0.22);
+}
+.sdb__chk {
+  justify-self: center;
+}
+.sdb__td {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sdb__c-title {
+  font-weight: 600;
+}
+.sdb__dim {
+  color: var(--text-meta);
+}
+.sdb__c-year,
+.sdb__c-len {
+  font-variant-numeric: tabular-nums;
+}
+.sdb__c-video {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sdb__vid {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: var(--r-pill);
+  background: rgba(45, 214, 192, 0.14);
+  color: var(--ok);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sdb__vid--warn {
+  background: rgba(255, 200, 61, 0.14);
+  color: var(--g-drums);
+}
+.sdb__sync {
+  opacity: 0;
+  flex: none;
+}
+.sdb__tr:hover .sdb__sync,
+.sdb__tr--on .sdb__sync {
+  opacity: 1;
+}
+
+/* Narrower windows: drop the least useful columns */
+@media (max-width: 1650px) {
+  .sdb__head,
+  .sdb__tr {
+    grid-template-columns: 28px minmax(120px, 2fr) minmax(100px, 1.4fr) minmax(80px, 1.2fr) minmax(60px, 0.8fr) 44px minmax(60px, 0.9fr) 48px 92px 152px;
+  }
+  .sdb__c-added {
+    display: none;
+  }
+}
+@media (max-width: 1350px) {
+  .sdb__head,
+  .sdb__tr {
+    grid-template-columns: 28px minmax(120px, 2fr) minmax(100px, 1.4fr) minmax(60px, 0.8fr) 44px 48px 92px 152px;
+  }
+  .sdb__c-album,
+  .sdb__c-charter {
+    display: none;
+  }
+}
+
+/* Playlist dialog */
+.sdb__modal {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.sdb__dialog {
+  width: min(420px, 90%);
+  background: var(--bg-solid);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow);
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sdb__dialog h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.sdb__dialog p {
+  margin: 0;
+  font-size: 12.5px;
+}
+.sdb__dialog label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+.sdb__dialog input {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  padding: 8px 10px;
+  outline: 0;
+}
+.sdb__dialog input:focus {
+  border-color: rgba(var(--accent-rgb), 0.6);
+}
+.sdb__dialogbtns {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}

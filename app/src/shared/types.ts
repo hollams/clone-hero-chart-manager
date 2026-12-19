@@ -381,7 +381,7 @@ export interface AppConfig {
   /** Poslední řazení v Library (klíč z nabídky řazení + směr), obnoví se po restartu. */
   librarySort: { key: string; dir: 1 | -1 }
   /** Poslední otevřená složka / nástroj Library a rozbalený panel filtrů, obnoví se po restartu. */
-  libraryLast: { cwd: string; tool: 'setlists' | 'duplicates' | null; filtersOpen: boolean; allSongs?: boolean } | null
+  libraryLast: { cwd: string; tool: 'setlists' | 'duplicates' | 'songdb' | null; filtersOpen: boolean; allSongs?: boolean } | null
   /** Poslední poloha a velikost hlavního okna (DIP); null = výchozí uprostřed. */
   windowState: { x: number; y: number; width: number; height: number; maximized: boolean } | null
   /** Chart z Chorus Encore: 'folder' = rozbalit do složky písně (výchozí,
@@ -584,6 +584,17 @@ export interface RendererApi {
   enqueueLocalBatch(paths: string[], targetSubfolder?: string): Promise<string[]>
   /** Vrátí názvy přímých podsložek v knihovně Songs. */
   listSongFolders(): Promise<string[]>
+  // ── Song database (YARG additions) ──
+  songDbList(): Promise<SongDbRow[]>
+  songDbScan(full: boolean): Promise<SongDbScanResult>
+  songDbLastScan(): Promise<number | null>
+  onSongDbProgress(cb: (p: { done: number; total: number }) => void): () => void
+  onSongDbChanged(cb: () => void): () => void
+  songDbExportYargPlaylist(absList: string[], name: string, author: string): Promise<{ path: string; count: number; skipped: number } | null>
+  songDbExportCsv(absList: string[] | null): Promise<string | null>
+  songDbSyncVideo(abs: string): Promise<boolean>
+  songDbReveal(abs: string): void
+  songDbGetSetting(key: string): Promise<string | null>
   /** Normalizované klíče (artist|title) písní už v knihovně — pro „In library" nápovědu. */
   ownedSongKeys(): Promise<string[]>
   /** Relativní cesty (k Songs) položek odpovídajících písni (duplikáty = víc než jedna). */
@@ -813,4 +824,40 @@ export interface SongAudio {
   tracks: SongAudioTrack[]
   /** `preview_start_time` ze song.ini v ms — odkud ukázku pouštět (null = od začátku). */
   previewStartMs: number | null
+}
+
+
+/** A song in the song database (main/core/songdb.ts). */
+export interface SongDbRow {
+  abs: string
+  rel: string
+  folder: string
+  title: string
+  artist: string
+  album: string
+  genre: string
+  charter: string
+  year: number | null
+  lengthSeconds: number | null
+  difficulties: InstrumentDifficulties
+  hasIni: boolean
+  chartFile: string | null
+  /** Uppercase SHA1 of the chart file, the hash YARG playlists use. */
+  chartSha1: string | null
+  /** Background video file name inside the folder, or null. */
+  videoFile: string | null
+  /** video_start_time from song.ini (ms), or null when not set. */
+  videoStartTime: number | null
+  stems: boolean
+  hasArt: boolean
+  audioCount: number
+  addedMs: number
+}
+
+export interface SongDbScanResult {
+  total: number
+  added: number
+  updated: number
+  removed: number
+  ms: number
 }

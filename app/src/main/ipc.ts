@@ -77,6 +77,7 @@ import { fetchFilterOptions, search as searchRhythmverse } from './core/rhythmve
 import { resolveSpotifyPlaylist } from './core/spotify'
 import { getReleaseNotes, getReleaseNotesSince, getReleaseNotesMilestone, getCurrentReleaseNotes } from './core/update'
 import { registerHotkeys, unregisterHotkeys } from './hotkeys'
+import { registerSongDbIpc } from './songdbIpc'
 import { applyUiScale, getOverlay, hideOverlay, isMaximized, toggleMaximize } from './overlay'
 
 let ipcRegistered = false
@@ -85,6 +86,7 @@ let gamePollHandle: NodeJS.Timeout | null = null
 export function registerIpc(): void {
   if (ipcRegistered) return
   ipcRegistered = true
+  registerSongDbIpc()
   ipcMain.handle(
     'search',
     async (
