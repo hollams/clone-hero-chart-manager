@@ -50,6 +50,8 @@ Everything below was added on top of the fork. Nothing here changes the original
 - Run `BUILD-APP.cmd` (repo root). It runs `npm run dist:yarg` and opens `app\dist`.
 - Uses `app/build/electron-builder.yarg.cjs`: product name "Yarg Chart Manager", installer plus portable,
   and auto-update from the upstream project is turned off. It has its own app ID, so it installs next to the original app.
+- Bundles 7-Zip from `native/7zip` and Onyx from `native/onyx` if they're there (not in git; the original app has
+  copies in its `resources/tools` and `resources/onyx` folders).
 - `app/build/prepare-wincodesign.cjs` runs first and unpacks electron-builder's Windows tools without their macOS files,
   which Windows can't unpack unless Developer Mode is on.
 
