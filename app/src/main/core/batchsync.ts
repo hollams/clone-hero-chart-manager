@@ -4,9 +4,9 @@
 // records what it changed so it can be undone.
 
 import { dirname } from 'path'
-import type { BatchItem, BatchOptions, BatchSaveEntry, BatchUndo, BatchUpdate } from '../../shared/types'
+import type { BatchItem, BatchOptions, BatchSaveEntry, BatchUndo, BatchUpdate, ReplacedVideo } from '../../shared/types'
 import { autoDetectDelay, findFfmpeg } from './autosync'
-import { applyDelay, moveVideoBack, moveVideoIntoSong, readStartTime, setStartTime } from './delaysync'
+import { applyDelay, moveVideoBack, moveVideoIntoSong, readStartTime, restoreReplaced, setStartTime } from './delaysync'
 import { markVerified, rescanFolders, setSynced } from './songdb'
 import { forgetVideo, scanVideos } from './videolib'
 
@@ -27,20 +27,27 @@ async function saveOne(songAbs: string, videoPath: string | null, delayMs: numbe
   // Move the video first: if that fails nothing has been changed yet. If
   // writing the delay then fails, the video goes back where it was.
   let movedTo: string | null = null
+  let replaced: ReplacedVideo[] = []
   if (videoPath && opts.move && dirname(videoPath).toLowerCase() !== songAbs.toLowerCase()) {
-    movedTo = await moveVideoIntoSong(videoPath, songAbs)
+    const moved = await moveVideoIntoSong(videoPath, songAbs)
+    movedTo = moved.target
+    replaced = moved.replaced
   }
   try {
     await applyDelay(songAbs, delayMs, 0, opts.backup)
   } catch (e) {
-    if (movedTo && videoPath) await moveVideoBack(movedTo, videoPath).catch(() => {})
+    if (movedTo && videoPath) {
+      await moveVideoBack(movedTo, videoPath)
+        .then(() => restoreReplaced(replaced))
+        .catch(() => {})
+    }
     throw e
   }
   if (movedTo && videoPath) forgetVideo(videoPath)
   setSynced(songAbs, 'auto', delayMs)
   // The save is done; a failed refresh of the list must not hide the undo info.
   await rescanFolders([songAbs]).catch(() => {})
-  return { songAbs, prevStart, videoFrom: movedTo ? videoPath : null, videoTo: movedTo }
+  return { songAbs, prevStart, videoFrom: movedTo ? videoPath : null, videoTo: movedTo, replaced }
 }
 
 /** Save the results you ticked after a batch run. */
@@ -124,11 +131,13 @@ async function runBatchNow(items: BatchItem[], opts: BatchOptions, emit: (u: Bat
 }
 
 export async function undoBatchItem(u: BatchUndo): Promise<void> {
-  await setStartTime(u.songAbs, u.prevStart)
-  setSynced(u.songAbs, null)
+  // Files first: if a video can't be moved, the delay still fits the one in place.
   if (u.videoFrom && u.videoTo) {
     await moveVideoBack(u.videoTo, u.videoFrom)
-    await scanVideos()
+    await restoreReplaced(u.replaced)
   }
+  await setStartTime(u.songAbs, u.prevStart)
+  setSynced(u.songAbs, null)
+  if (u.videoFrom) await scanVideos()
   await rescanFolders([u.songAbs]).catch(() => {})
 }

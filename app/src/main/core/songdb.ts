@@ -17,6 +17,8 @@ import { stripRichTags } from './songmeta'
 import type { SongDbRow, SongDbScanResult } from '../../shared/types'
 
 const VIDEO_EXT = ['.mp4', '.webm', '.mkv', '.avi', '.mov', '.m4v']
+// Replaced videos the sync tool keeps (see delaysync.ts); YARG doesn't play them.
+const PREVIOUS_VIDEO = /^video\.previous(-\d+)?\.[^.]+$/i
 const AUDIO_EXT = ['.ogg', '.opus', '.mp3', '.wav', '.flac', '.m4a', '.mogg']
 const STEM_NAMES = ['guitar', 'bass', 'rhythm', 'drums', 'drums_1', 'drums_2', 'drums_3', 'drums_4', 'keys', 'vocals', 'vocals_1', 'vocals_2', 'crowd']
 const ART_NAMES = ['album.png', 'album.jpg', 'album.jpeg']
@@ -56,6 +58,11 @@ export function songDb(): Database.Database {
     stems INTEGER, has_art INTEGER, audio_count INTEGER,
     added_ms INTEGER, scanned_ms INTEGER
   )`)
+  // Once: re-read folders indexed when kept old videos still counted as the song's.
+  if (!d.prepare(`SELECT 1 FROM meta WHERE key = 'previousVideoFix'`).get()) {
+    d.exec(`UPDATE songs SET sig = '' WHERE video_count > 1 OR video_file LIKE 'video.previous%'`)
+    d.exec(`INSERT INTO meta (key, value) VALUES ('previousVideoFix', '1')`)
+  }
   db = d
   return d
 }
@@ -155,7 +162,7 @@ async function readFolder(abs: string, f: FolderFacts, prevAdded: number | null)
   const lowerNames = f.names.map((n) => n.toLowerCase())
   const ext = (n: string): string => n.slice(n.lastIndexOf('.'))
   // Prefer a file called video.* (what your delay tool writes), else any video.
-  const videos = f.names.filter((n) => VIDEO_EXT.includes(ext(n.toLowerCase())))
+  const videos = f.names.filter((n) => VIDEO_EXT.includes(ext(n.toLowerCase())) && !PREVIOUS_VIDEO.test(n))
   const video = videos.find((n) => n.toLowerCase().startsWith('video.')) ?? videos[0] ?? null
   const audio = f.names.filter((n) => AUDIO_EXT.includes(ext(n.toLowerCase())))
   const stems = audio.some((n) => STEM_NAMES.includes(n.toLowerCase().replace(/\.[^.]+$/, '')))

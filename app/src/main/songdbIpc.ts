@@ -108,7 +108,7 @@ export function registerSongDbIpc(): void {
     return res
   })
   ipcMain.handle('sync:moveVideo', async (_e, videoAbs: string, songAbs: string) => {
-    const target = await moveVideoIntoSong(videoAbs, songAbs)
+    const { target } = await moveVideoIntoSong(videoAbs, songAbs)
     forgetVideo(videoAbs)
     await rescanFolders([songAbs])
     notifyChanged()

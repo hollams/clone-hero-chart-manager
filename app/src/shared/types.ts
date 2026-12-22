@@ -975,11 +975,18 @@ export interface BatchSaveEntry {
 }
 
 /** What a batch save changed, so it can be undone. */
+/** A song's own video that was set aside for a new one. */
+export interface ReplacedVideo {
+  path: string
+  keptAs: string
+}
+
 export interface BatchUndo {
   songAbs: string
   prevStart: number | null
   videoFrom: string | null
   videoTo: string | null
+  replaced: ReplacedVideo[]
 }
 
 // ── Find videos (yt-dlp) ──

@@ -14,7 +14,7 @@
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "seed": "node build/build-catalog-seed.cjs",
-    "dist:yarg": "electron-vite build && electron-builder --win --config build/electron-builder.yarg.cjs",
+    "dist:yarg": "node build/prepare-wincodesign.cjs && electron-vite build && electron-builder --win --config build/electron-builder.yarg.cjs",
     "dist": "node build/build-catalog-seed.cjs && electron-vite build && electron-builder --win nsis",
     "dist:portable": "node build/build-catalog-seed.cjs && electron-vite build && electron-builder --win portable",
     "dist:mac": "node build/build-catalog-seed.cjs && electron-vite build && electron-builder --mac",

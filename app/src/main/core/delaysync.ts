@@ -8,7 +8,7 @@
 import { app } from 'electron'
 import { existsSync, promises as fsp } from 'fs'
 import { basename, dirname, extname, join } from 'path'
-import type { SyncAudioFile } from '../../shared/types'
+import type { ReplacedVideo, SyncAudioFile } from '../../shared/types'
 import { closeVideoStreams } from './localvideo'
 
 const AUDIO_EXT = ['.ogg', '.opus', '.mp3', '.wav']
@@ -98,41 +98,24 @@ export async function applyDelay(
   return { delay, backup: bak }
 }
 
-/** Move a video into the song folder as video.<ext> (overwrites an existing one with that name). */
-export async function moveVideoIntoSong(videoAbs: string, songAbs: string): Promise<string> {
-  if (!existsSync(videoAbs)) throw new Error(`Video not found: ${videoAbs}`)
-  const target = join(songAbs, 'video' + extname(videoAbs).toLowerCase())
-  if (target.toLowerCase() === videoAbs.toLowerCase()) return target
-  if (dirname(videoAbs).toLowerCase() === songAbs.toLowerCase() && existsSync(target)) {
-    // Already in the folder under another name, and video.<ext> exists: keep both safe.
-    throw new Error(`${basename(target)} already exists in the song folder`)
-  }
-  // A different video already named video.* in the song: keep it as
-  // video.previous.<ext> (YARG ignores that name) instead of overwriting it.
-  try {
-    for (const n of await fsp.readdir(songAbs)) {
-      if (/^video\.[^.]+$/i.test(n) && join(songAbs, n).toLowerCase() !== videoAbs.toLowerCase()) {
-        const keep = join(songAbs, `video.previous${extname(n).toLowerCase()}`)
-        await fsp.rm(keep, { force: true })
-        await fsp.rename(join(songAbs, n), keep)
-      }
-    }
-  } catch {
-    /* if it can't be set aside, the move below reports the problem */
-  }
-  closeVideoStreams(videoAbs)
-  // The player may still hold the file for a moment (like VLC in the C# tool).
+/**
+ * Move a file, waiting a little if a player still holds it (like VLC in the
+ * C# tool), and copying when it's on another drive (e.g. H: → C:). Never
+ * overwrites a file that's already there.
+ */
+async function moveFile(from: string, to: string): Promise<void> {
+  if (existsSync(to)) throw new Error(`Something is already at ${to}`)
+  closeVideoStreams(from)
   for (let attempt = 0; ; attempt++) {
     try {
       try {
-        await fsp.rename(videoAbs, target)
+        await fsp.rename(from, to)
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== 'EXDEV') throw e
-        // Different drive (e.g. H: → C:): copy, then remove the original.
-        await fsp.copyFile(videoAbs, target)
-        await fsp.unlink(videoAbs)
+        await fsp.copyFile(from, to)
+        await fsp.unlink(from)
       }
-      return target
+      return
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code
       if ((code === 'EBUSY' || code === 'EPERM') && attempt < 15) {
@@ -142,6 +125,49 @@ export async function moveVideoIntoSong(videoAbs: string, songAbs: string): Prom
       throw e
     }
   }
+}
+
+/** First free name for a replaced video: video.previous.mp4, then video.previous-2.mp4, … */
+function previousName(songAbs: string, ext: string): string {
+  for (let n = 1; ; n++) {
+    const p = join(songAbs, `video.previous${n > 1 ? `-${n}` : ''}${ext}`)
+    if (!existsSync(p)) return p
+  }
+}
+
+/** Give videos that were set aside their own names back. */
+export async function restoreReplaced(replaced: ReplacedVideo[]): Promise<void> {
+  for (const r of replaced) await moveFile(r.keptAs, r.path)
+}
+
+/**
+ * Move a video into the song folder as video.<ext>. A different video already
+ * named video.* is kept as video.previous.<ext> (YARG ignores that name).
+ * If anything fails, the song's own video gets its name back.
+ */
+export async function moveVideoIntoSong(videoAbs: string, songAbs: string): Promise<{ target: string; replaced: ReplacedVideo[] }> {
+  if (!existsSync(videoAbs)) throw new Error(`Video not found: ${videoAbs}`)
+  const target = join(songAbs, 'video' + extname(videoAbs).toLowerCase())
+  if (target.toLowerCase() === videoAbs.toLowerCase()) return { target, replaced: [] }
+  if (dirname(videoAbs).toLowerCase() === songAbs.toLowerCase() && existsSync(target)) {
+    // Already in the folder under another name, and video.<ext> exists: keep both safe.
+    throw new Error(`${basename(target)} already exists in the song folder`)
+  }
+  const replaced: ReplacedVideo[] = []
+  try {
+    for (const n of await fsp.readdir(songAbs)) {
+      const path = join(songAbs, n)
+      if (!/^video\.(mp4|webm|mkv|avi|mov|m4v)$/i.test(n) || path.toLowerCase() === videoAbs.toLowerCase()) continue
+      const keptAs = previousName(songAbs, extname(n).toLowerCase())
+      await moveFile(path, keptAs)
+      replaced.push({ path, keptAs })
+    }
+    await moveFile(videoAbs, target)
+  } catch (e) {
+    await restoreReplaced(replaced).catch(() => {})
+    throw e
+  }
+  return { target, replaced }
 }
 
 /** Current video_start_time in song.ini (null if not set). */
@@ -164,13 +190,5 @@ export async function setStartTime(songAbs: string, value: number | null): Promi
 /** Move a video back where it came from (undo). */
 export async function moveVideoBack(from: string, to: string): Promise<void> {
   if (!existsSync(from)) throw new Error(`Video not found: ${from}`)
-  if (existsSync(to)) throw new Error(`Something is already at ${to}`)
-  closeVideoStreams(from)
-  try {
-    await fsp.rename(from, to)
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'EXDEV') throw e
-    await fsp.copyFile(from, to)
-    await fsp.unlink(from)
-  }
+  await moveFile(from, to)
 }

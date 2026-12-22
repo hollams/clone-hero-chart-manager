@@ -22,14 +22,15 @@ Everything below was added on top of the fork. Nothing here changes the original
 - Delay = video time − audio time. Fine-tune in 10/50 ms steps; **Preview sync** plays both together
   (full mix of all audio tracks).
 - Save writes `video_start_time` to song.ini (byte-safe, so accented names survive; optional song.ini.bak)
-  and moves the video in as `video.<ext>`. An existing video is kept as `video.previous.<ext>`.
+  and moves the video in as `video.<ext>`. An existing video is kept as `video.previous.<ext>`
+  (then `video.previous-2.<ext>`, and so on, so none is overwritten).
   Logged to DelayLog.txt / DelayLog.csv in the app's data folder.
 
 ## Auto-detect and batch auto-sync
 - **Auto-detect** matches the video's audio against the song to find the delay, with a high / medium / low confidence.
 - **Batch auto-sync** runs it over selected songs. Results have checkboxes (high confidence pre-ticked),
   a per-row Check, an Old column, and "keep within 30 ms" so good delays are left alone.
-  **Save checked** writes them; each batch item can be undone.
+  **Save checked** writes them; each batch item can be undone, which also puts a replaced video back.
 - Checking a non-high song and saving moves straight on to the next one needing a check.
 - Songs already marked synced are skipped (checkbox "Skip songs already synced here").
 - Starting a new batch cancels a stale one that is still running.
@@ -48,7 +49,9 @@ Everything below was added on top of the fork. Nothing here changes the original
 ## Building a real app
 - Run `BUILD-APP.cmd` (repo root). It runs `npm run dist:yarg` and opens `app\dist`.
 - Uses `app/build/electron-builder.yarg.cjs`: product name "Yarg Chart Manager", installer plus portable,
-  and auto-update from the upstream project is turned off.
+  and auto-update from the upstream project is turned off. It has its own app ID, so it installs next to the original app.
+- `app/build/prepare-wincodesign.cjs` runs first and unpacks electron-builder's Windows tools without their macOS files,
+  which Windows can't unpack unless Developer Mode is on.
 
 ## Install notes
 - On very new Node versions, `fix-install.cmd` works around the better-sqlite3 and Electron install failures.

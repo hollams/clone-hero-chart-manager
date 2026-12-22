@@ -21,6 +21,8 @@ add(join(root, 'THIRD-PARTY.txt'), 'THIRD-PARTY.txt')
 
 module.exports = {
   ...pkg.build,
+  // Its own ID: with the original's, installing this would replace that app.
+  appId: 'com.hollams.yargchartmanager',
   productName: 'Yarg Chart Manager',
   publish: null, // no auto-update from the original app's releases
   directories: { output: 'dist', buildResources: 'build' },
