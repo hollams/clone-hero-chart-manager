@@ -30,6 +30,18 @@ import type {
   SongMeta,
   SongDbRow,
   SongDbScanResult,
+  VideoLibRow,
+  YtJobUpdate,
+  YtRequest,
+  YtResult,
+  YtStatus,
+  SyncAudioFile,
+  AutoSyncResult,
+  BatchItem,
+  BatchOptions,
+  BatchUndo,
+  BatchUpdate,
+  BatchSaveEntry,
   SongResult,
   SortKey,
   SortDir,
@@ -96,7 +108,7 @@ const api = {
     ipcRenderer.invoke('jobs:enqueueLocalBatch', paths, targetSubfolder) as Promise<string[]>,
 
   songDbList: () => ipcRenderer.invoke('songdb:list') as Promise<SongDbRow[]>,
-  songDbScan: (full: boolean) => ipcRenderer.invoke('songdb:scan', full) as Promise<SongDbScanResult>,
+  songDbScan: (full: boolean, force?: boolean) => ipcRenderer.invoke('songdb:scan', full, force) as Promise<SongDbScanResult>,
   songDbLastScan: () => ipcRenderer.invoke('songdb:lastScan') as Promise<number | null>,
   onSongDbProgress: (cb: (p: { done: number; total: number }) => void) => {
     const handler = (_e: unknown, p: { done: number; total: number }): void => cb(p)
@@ -110,10 +122,54 @@ const api = {
   },
   songDbExportYargPlaylist: (absList: string[], name: string, author: string) =>
     ipcRenderer.invoke('songdb:exportYargPlaylist', absList, name, author) as Promise<{ path: string; count: number; skipped: number } | null>,
+  songDbMarkSynced: (absList: string[], how: 'manual' | null) => ipcRenderer.invoke('songdb:markSynced', absList, how) as Promise<void>,
   songDbExportCsv: (absList: string[] | null) => ipcRenderer.invoke('songdb:exportCsv', absList) as Promise<string | null>,
   songDbSyncVideo: (abs: string) => ipcRenderer.invoke('songdb:syncVideo', abs) as Promise<boolean>,
   songDbReveal: (abs: string) => ipcRenderer.send('songdb:reveal', abs),
   songDbGetSetting: (key: string) => ipcRenderer.invoke('songdb:getSetting', key) as Promise<string | null>,
+  songDbSetSetting: (key: string, value: string) => ipcRenderer.invoke('songdb:setSetting', key, value) as Promise<void>,
+  songDbGet: (abs: string) => ipcRenderer.invoke('songdb:get', abs) as Promise<SongDbRow | null>,
+  videoLibList: () => ipcRenderer.invoke('videolib:list') as Promise<VideoLibRow[]>,
+  videoLibScan: () => ipcRenderer.invoke('videolib:scan') as Promise<{ total: number; ms: number }>,
+  videoLibLastScan: () => ipcRenderer.invoke('videolib:lastScan') as Promise<number | null>,
+  videoLibFolders: () => ipcRenderer.invoke('videolib:folders') as Promise<string[]>,
+  videoLibAddFolder: () => ipcRenderer.invoke('videolib:addFolder') as Promise<string[]>,
+  videoLibRemoveFolder: (path: string) => ipcRenderer.invoke('videolib:removeFolder', path) as Promise<string[]>,
+  videoLibSetMatch: (path: string, songAbs: string | null) => ipcRenderer.invoke('videolib:setMatch', path, songAbs) as Promise<void>,
+  videoLibForSongs: () => ipcRenderer.invoke('videolib:forSongs') as Promise<Record<string, string>>,
+  videoLibForSong: (songAbs: string) => ipcRenderer.invoke('videolib:forSong', songAbs) as Promise<VideoLibRow[]>,
+  videoLibOpen: (path: string) => ipcRenderer.send('videolib:open', path),
+  videoLibShow: (path: string) => ipcRenderer.send('videolib:show', path),
+  syncAudioFiles: (songAbs: string) => ipcRenderer.invoke('sync:audioFiles', songAbs) as Promise<SyncAudioFile[]>,
+  syncPickVideo: () => ipcRenderer.invoke('sync:pickVideo') as Promise<string | null>,
+  syncApply: (songAbs: string, videoMs: number, audioMs: number, backup: boolean, auto?: boolean) =>
+    ipcRenderer.invoke('sync:apply', songAbs, videoMs, audioMs, backup, auto) as Promise<{ delay: number; backup: string | null }>,
+  syncMoveVideo: (videoAbs: string, songAbs: string) => ipcRenderer.invoke('sync:moveVideo', videoAbs, songAbs) as Promise<string>,
+  syncReleaseVideo: (path: string) => ipcRenderer.invoke('sync:releaseVideo', path) as Promise<void>,
+  syncOpenLog: () => ipcRenderer.send('sync:openLog'),
+  syncAutoDetect: (songAbs: string, videoAbs: string) => ipcRenderer.invoke('sync:autoDetect', songAbs, videoAbs) as Promise<AutoSyncResult>,
+  syncPickFfmpeg: () => ipcRenderer.invoke('sync:pickFfmpeg') as Promise<string | null>,
+  syncMixAudio: (songAbs: string) => ipcRenderer.invoke('sync:mixAudio', songAbs) as Promise<string>,
+  ytStatus: () => ipcRenderer.invoke('ytdl:status') as Promise<YtStatus>,
+  ytInstall: () => ipcRenderer.invoke('ytdl:install') as Promise<string>,
+  ytSearch: (query: string) => ipcRenderer.invoke('ytdl:search', query) as Promise<YtResult[]>,
+  ytGet: (jobId: string, req: YtRequest) => ipcRenderer.send('ytdl:get', jobId, req),
+  ytCancel: (jobId: string) => ipcRenderer.invoke('ytdl:cancel', jobId) as Promise<void>,
+  onYtUpdate: (cb: (u: YtJobUpdate) => void) => {
+    const h = (_e: Electron.IpcRendererEvent, u: YtJobUpdate): void => cb(u)
+    ipcRenderer.on('ytdl:update', h)
+    return () => ipcRenderer.removeListener('ytdl:update', h)
+  },
+  batchStart: (items: BatchItem[], opts: BatchOptions) => ipcRenderer.invoke('batch:start', items, opts) as Promise<void>,
+  batchCancel: () => ipcRenderer.send('batch:cancel'),
+  batchUndo: (u: BatchUndo) => ipcRenderer.invoke('batch:undo', u) as Promise<void>,
+  batchSave: (entries: BatchSaveEntry[], opts: { move: boolean; backup: boolean }) =>
+    ipcRenderer.invoke('batch:save', entries, opts) as Promise<{ index: number; undo?: BatchUndo; error?: string }[]>,
+  onBatchUpdate: (cb: (u: BatchUpdate) => void) => {
+    const h = (_e: unknown, u: BatchUpdate): void => cb(u)
+    ipcRenderer.on('batch:update', h)
+    return () => ipcRenderer.removeListener('batch:update', h)
+  },
   listSongFolders: () => ipcRenderer.invoke('library:listFolders') as Promise<string[]>,
   ownedSongKeys: () => ipcRenderer.invoke('library:ownedKeys') as Promise<string[]>,
   /** Relativní cesty (k Songs) položek knihovny odpovídajících písni (duplikáty = víc). */

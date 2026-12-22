@@ -9,7 +9,7 @@
 import { app } from 'electron'
 import Database from 'better-sqlite3'
 import { createHash, randomUUID } from 'crypto'
-import { promises as fsp } from 'fs'
+import { existsSync, promises as fsp } from 'fs'
 import { basename, join } from 'path'
 import { findSongFolders } from './library'
 import { extraFolders, songsRoot, toRel } from './roots'
@@ -21,11 +21,11 @@ const AUDIO_EXT = ['.ogg', '.opus', '.mp3', '.wav', '.flac', '.m4a', '.mogg']
 const STEM_NAMES = ['guitar', 'bass', 'rhythm', 'drums', 'drums_1', 'drums_2', 'drums_3', 'drums_4', 'keys', 'vocals', 'vocals_1', 'vocals_2', 'crowd']
 const ART_NAMES = ['album.png', 'album.jpg', 'album.jpeg']
 
-const SCHEMA_VERSION = 1
+const SCHEMA_VERSION = 3
 
 let db: Database.Database | null = null
 
-function open(): Database.Database {
+export function songDb(): Database.Database {
   if (db) return db
   const d = new Database(join(app.getPath('userData'), 'library.db'))
   d.pragma('journal_mode = WAL')
@@ -36,6 +36,13 @@ function open(): Database.Database {
     d.exec(`DROP TABLE IF EXISTS songs`)
     d.prepare(`INSERT OR REPLACE INTO meta (key, value) VALUES ('schema', ?)`).run(String(SCHEMA_VERSION))
   }
+  // Songs whose delay was set by auto-detect (kept apart from `songs`, which is rebuilt on schema changes).
+  d.exec(`CREATE TABLE IF NOT EXISTS autosynced (abs TEXT PRIMARY KEY, at INTEGER, ms INTEGER)`)
+  try {
+    d.exec(`ALTER TABLE autosynced ADD COLUMN how TEXT`) // 'auto' | 'manual'; older rows were all auto
+  } catch {
+    /* already there */
+  }
   d.exec(`CREATE TABLE IF NOT EXISTS songs (
     abs TEXT PRIMARY KEY,
     rel TEXT NOT NULL,
@@ -45,7 +52,7 @@ function open(): Database.Database {
     year INTEGER, length_s INTEGER,
     diff_guitar INTEGER, diff_bass INTEGER, diff_drums INTEGER, diff_vocals INTEGER, diff_keys INTEGER,
     has_ini INTEGER, chart_file TEXT, chart_sha1 TEXT, chart_md5 TEXT,
-    video_file TEXT, video_start_time INTEGER,
+    video_file TEXT, video_count INTEGER, has_venue INTEGER, video_start_time INTEGER,
     stems INTEGER, has_art INTEGER, audio_count INTEGER,
     added_ms INTEGER, scanned_ms INTEGER
   )`)
@@ -54,11 +61,11 @@ function open(): Database.Database {
 }
 
 export function getSetting(key: string): string | null {
-  const r = open().prepare(`SELECT value FROM meta WHERE key = ?`).get(`set:${key}`) as { value: string } | undefined
+  const r = songDb().prepare(`SELECT value FROM meta WHERE key = ?`).get(`set:${key}`) as { value: string } | undefined
   return r?.value ?? null
 }
 export function setSetting(key: string, value: string): void {
-  open().prepare(`INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)`).run(`set:${key}`, value)
+  songDb().prepare(`INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)`).run(`set:${key}`, value)
 }
 
 // ── Reading one folder ─────────────────────────────────────────────────────
@@ -134,11 +141,13 @@ async function readFolder(abs: string, f: FolderFacts, prevAdded: number | null)
   }
   let sha1: string | null = null
   let md5: string | null = null
+  let hasVenue = 0
   if (f.chartName) {
     try {
       const buf = await fsp.readFile(join(abs, f.chartName))
       sha1 = createHash('sha1').update(buf).digest('hex').toUpperCase()
       md5 = createHash('md5').update(buf).digest('hex').toUpperCase()
+      hasVenue = midiHasTrack(buf, 'VENUE') ? 1 : 0
     } catch {
       /* unreadable */
     }
@@ -177,6 +186,8 @@ async function readFolder(abs: string, f: FolderFacts, prevAdded: number | null)
     chart_sha1: sha1,
     chart_md5: md5,
     video_file: video,
+    video_count: videos.length,
+    has_venue: hasVenue,
     video_start_time: iniInt(txt, 'video_start_time'),
     stems: stems ? 1 : 0,
     has_art: ART_NAMES.some((n) => lowerNames.includes(n)) ? 1 : 0,
@@ -186,16 +197,38 @@ async function readFolder(abs: string, f: FolderFacts, prevAdded: number | null)
   }
 }
 
+/** Does this .mid have a track with the given name (e.g. the charted VENUE track)? */
+export function midiHasTrack(buf: Buffer, name: string): boolean {
+  if (buf.length < 14 || buf.toString('latin1', 0, 4) !== 'MThd') return false
+  let p = 8 + buf.readUInt32BE(4)
+  while (p + 8 <= buf.length) {
+    const type = buf.toString('latin1', p, p + 4)
+    const len = buf.readUInt32BE(p + 4)
+    if (type === 'MTrk') {
+      // The track name is the first meta event: delta time, FF 03, length, text.
+      let q = p + 8
+      while (q < p + 8 + len && buf[q] & 0x80) q++ // variable-length delta
+      q++
+      if (buf[q] === 0xff && buf[q + 1] === 0x03) {
+        const n = buf[q + 2]
+        if (buf.toString('latin1', q + 3, q + 3 + n).trim().toUpperCase() === name) return true
+      }
+    }
+    p += 8 + len
+  }
+  return false
+}
+
 const COLS = [
   'abs', 'rel', 'folder', 'sig', 'title', 'artist', 'album', 'genre', 'charter', 'year', 'length_s',
   'diff_guitar', 'diff_bass', 'diff_drums', 'diff_vocals', 'diff_keys', 'has_ini', 'chart_file',
-  'chart_sha1', 'chart_md5', 'video_file', 'video_start_time', 'stems', 'has_art', 'audio_count',
+  'chart_sha1', 'chart_md5', 'video_file', 'video_count', 'has_venue', 'video_start_time', 'stems', 'has_art', 'audio_count',
   'added_ms', 'scanned_ms'
 ]
 
 function upsert(rows: Record<string, unknown>[]): void {
   if (!rows.length) return
-  const d = open()
+  const d = songDb()
   const stmt = d.prepare(`INSERT OR REPLACE INTO songs (${COLS.join(',')}) VALUES (${COLS.map((c) => '@' + c).join(',')})`)
   d.transaction((rs: Record<string, unknown>[]) => rs.forEach((r) => stmt.run(r)))(rows)
 }
@@ -208,8 +241,17 @@ let scanning: Promise<SongDbScanResult> | null = null
  * Scan all library roots. `full` re-reads every folder (otherwise unchanged
  * ones are skipped). `onProgress` gets (done, total) every few folders.
  */
-export function scanLibrary(full: boolean, onProgress?: (done: number, total: number) => void): Promise<SongDbScanResult> {
+const FRESH_MS = 10 * 60 * 1000
+let lastFinished = 0
+let lastTotal = 0
+
+export function scanLibrary(full: boolean, onProgress?: (done: number, total: number) => void, force = false): Promise<SongDbScanResult> {
   if (scanning) return scanning
+  // Opening a view shouldn't walk every folder again right after a scan. Our own
+  // changes (moves, saves) refresh just their folders; Rescan forces a full look.
+  if (!full && !force && Date.now() - lastFinished < FRESH_MS) {
+    return Promise.resolve({ total: lastTotal, added: 0, updated: 0, removed: 0, ms: 0, skipped: true })
+  }
   scanning = (async () => {
     const started = Date.now()
     const roots = [songsRoot(), ...extraFolders().map((f) => f.path)]
@@ -223,7 +265,7 @@ export function scanLibrary(full: boolean, onProgress?: (done: number, total: nu
         /* root missing */
       }
     }
-    const d = open()
+    const d = songDb()
     const known = new Map(
       (d.prepare(`SELECT abs, sig, added_ms FROM songs`).all() as { abs: string; sig: string; added_ms: number }[]).map((r) => [r.abs, r])
     )
@@ -265,12 +307,21 @@ export function scanLibrary(full: boolean, onProgress?: (done: number, total: nu
     upsert(batch)
     onProgress?.(folders.length, folders.length)
     // Forget folders that are gone (deleted, moved, or a root was removed).
-    const gone = [...known.keys()].filter((a) => !seen.has(a))
+    // A root that can't be reached right now (drive unplugged, share offline)
+    // must not wipe its songs from the database.
+    const offline = roots.filter((r) => !existsSync(r)).map((r) => r.toLowerCase().replace(/[\\/]+$/, ''))
+    const gone = [...known.keys()].filter((a) => {
+      if (seen.has(a)) return false
+      const l = a.toLowerCase()
+      return !offline.some((r) => l === r || l.startsWith(r + '\\') || l.startsWith(r + '/'))
+    })
     if (gone.length) {
       const del = d.prepare(`DELETE FROM songs WHERE abs = ?`)
       d.transaction((as: string[]) => as.forEach((a) => del.run(a)))(gone)
     }
     setSetting('lastScan', String(Date.now()))
+    lastFinished = Date.now()
+    lastTotal = folders.length
     return { total: folders.length, added, updated, removed: gone.length, ms: Date.now() - started }
   })().finally(() => {
     scanning = null
@@ -280,7 +331,7 @@ export function scanLibrary(full: boolean, onProgress?: (done: number, total: nu
 
 /** Re-read single folders right away (after the video tool closes, etc.). */
 export async function rescanFolders(absList: string[]): Promise<void> {
-  const d = open()
+  const d = songDb()
   const rows: Record<string, unknown>[] = []
   for (const abs of absList) {
     const facts = await folderFacts(abs)
@@ -289,14 +340,20 @@ export async function rescanFolders(absList: string[]): Promise<void> {
       d.prepare(`DELETE FROM songs WHERE abs = ?`).run(abs)
       continue
     }
-    rows.push(await readFolder(abs, facts, prev?.added_ms ?? null))
+    try {
+      rows.push(await readFolder(abs, facts, prev?.added_ms ?? null))
+    } catch {
+      /* outside the library roots: leave the old row alone */
+    }
   }
   upsert(rows)
 }
 
 export function allSongs(): SongDbRow[] {
-  const rows = open()
-    .prepare(`SELECT * FROM songs ORDER BY artist COLLATE NOCASE, title COLLATE NOCASE`)
+  const rows = songDb()
+    .prepare(
+      `SELECT s.*, a.at AS sync_at, a.how AS sync_how FROM songs s LEFT JOIN autosynced a ON a.abs = s.abs ORDER BY s.artist COLLATE NOCASE, s.title COLLATE NOCASE`
+    )
     .all() as Record<string, unknown>[]
   // Roots may have been removed or the Songs folder changed since the scan.
   return rows.map((r) => ({
@@ -321,12 +378,27 @@ export function allSongs(): SongDbRow[] {
     chartFile: (r.chart_file as string | null) ?? null,
     chartSha1: (r.chart_sha1 as string | null) ?? null,
     videoFile: (r.video_file as string | null) ?? null,
+    syncedMs: (r.sync_at as number | null) ?? null,
+    syncedBy: r.sync_at ? (r.sync_how === 'manual' ? 'manual' : 'auto') : null,
+    hasVenue: !!r.has_venue,
+    videoCount: (r.video_count as number | null) ?? 0,
     videoStartTime: (r.video_start_time as number | null) ?? null,
     stems: !!r.stems,
     hasArt: !!r.has_art,
     audioCount: (r.audio_count as number) ?? 0,
     addedMs: (r.added_ms as number) ?? 0
   }))
+}
+
+/** Remember how a song's delay was set in this app (null forgets it). */
+export function setSynced(abs: string, how: 'auto' | 'manual' | null, delayMs = 0): void {
+  if (!how) songDb().prepare(`DELETE FROM autosynced WHERE abs = ?`).run(abs)
+  else songDb().prepare(`INSERT OR REPLACE INTO autosynced (abs, at, ms, how) VALUES (?, ?, ?, ?)`).run(abs, Date.now(), delayMs, how)
+}
+
+/** Mark a song as checked by auto-detect, unless it already has a mark (a hand-set one stays). */
+export function markVerified(abs: string, delayMs: number): void {
+  songDb().prepare(`INSERT OR IGNORE INTO autosynced (abs, at, ms, how) VALUES (?, ?, ?, 'auto')`).run(abs, Date.now(), delayMs)
 }
 
 export function lastScanMs(): number | null {

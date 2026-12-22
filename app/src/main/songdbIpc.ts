@@ -7,6 +7,26 @@ import { existsSync, promises as fsp } from 'fs'
 import { dirname, join } from 'path'
 import { getOverlay } from './overlay'
 import { invalidateLibraryIndex } from './core/playlists'
+import { allowVideoFile } from './core/localvideo'
+import { autoDetectDelay, findFfmpeg, pickFfmpeg } from './core/autosync'
+import { cancelBatch, runBatch, saveChecked, undoBatchItem } from './core/batchsync'
+import { makeMix } from './core/mixaudio'
+import { installYtdlp, ytCancel, ytGet, ytSearch, ytStatus } from './core/ytdl'
+import type { BatchItem, BatchOptions, BatchSaveEntry, BatchUndo, YtRequest } from '../shared/types'
+import { applyDelay, delayLogPath, moveVideoIntoSong, songAudioFiles } from './core/delaysync'
+import {
+  forgetVideo,
+  getVideoFolders,
+  initVideoLib,
+  listVideos,
+  releaseVideo,
+  scanVideos,
+  setVideoFolders,
+  setVideoMatch,
+  videoLastScan,
+  videosForSong,
+  videosForSongsWithoutVideo
+} from './core/videolib'
 import {
   allSongs,
   buildCsv,
@@ -15,7 +35,8 @@ import {
   lastScanMs,
   rescanFolders,
   scanLibrary,
-  setSetting
+  setSetting,
+  setSynced
 } from './core/songdb'
 
 function win(): BrowserWindow | undefined {
@@ -27,11 +48,111 @@ function notifyChanged(): void {
 }
 
 export function registerSongDbIpc(): void {
+  initVideoLib()
   ipcMain.handle('songdb:list', () => allSongs())
+  ipcMain.handle('songdb:get', (_e, abs: string) => allSongs().find((r) => r.abs === abs) ?? null)
+  ipcMain.handle('songdb:setSetting', (_e, key: string, value: string) => setSetting(key, value))
+
+  // ── Video library ──
+  ipcMain.handle('videolib:list', () => listVideos())
+  ipcMain.handle('videolib:scan', () => scanVideos())
+  ipcMain.handle('videolib:lastScan', () => videoLastScan())
+  ipcMain.handle('videolib:folders', () => getVideoFolders())
+  ipcMain.handle('videolib:addFolder', async () => {
+    const pick = await dialog.showOpenDialog(win() as BrowserWindow, {
+      title: 'Add a folder of song videos',
+      properties: ['openDirectory']
+    })
+    if (!pick.canceled && pick.filePaths[0]) setVideoFolders([...getVideoFolders(), pick.filePaths[0]])
+    return getVideoFolders()
+  })
+  ipcMain.handle('videolib:removeFolder', (_e, path: string) => {
+    setVideoFolders(getVideoFolders().filter((f) => f !== path))
+    return getVideoFolders()
+  })
+  ipcMain.handle('videolib:setMatch', (_e, path: string, songAbs: string | null) => setVideoMatch(path, songAbs))
+  ipcMain.handle('videolib:forSongs', () => videosForSongsWithoutVideo())
+  ipcMain.handle('videolib:forSong', (_e, songAbs: string) => videosForSong(songAbs))
+  ipcMain.on('videolib:open', (_e, path: string) => {
+    if (existsSync(path)) void shell.openPath(path)
+  })
+  ipcMain.on('videolib:show', (_e, path: string) => {
+    if (existsSync(path)) shell.showItemInFolder(path)
+  })
+
+  // ── Find videos (yt-dlp) ──
+  ipcMain.handle('ytdl:status', () => ytStatus())
+  ipcMain.handle('ytdl:install', () => installYtdlp())
+  ipcMain.handle('ytdl:search', (_e, query: string) => ytSearch(query))
+  ipcMain.on('ytdl:get', (_e, jobId: string, req: YtRequest) => ytGet(jobId, req, (u) => win()?.webContents.send('ytdl:update', u)))
+  ipcMain.handle('ytdl:cancel', (_e, jobId: string) => ytCancel(jobId))
+
+  // ── In-app video sync ──
+  ipcMain.handle('sync:audioFiles', (_e, songAbs: string) => songAudioFiles(songAbs))
+  ipcMain.handle('sync:pickVideo', async () => {
+    const pick = await dialog.showOpenDialog(win() as BrowserWindow, {
+      title: 'Pick a video',
+      defaultPath: getVideoFolders()[0],
+      properties: ['openFile'],
+      filters: [{ name: 'Video', extensions: ['mp4', 'webm', 'mkv', 'm4v', 'mov'] }]
+    })
+    if (pick.canceled || !pick.filePaths[0]) return null
+    allowVideoFile(pick.filePaths[0])
+    return pick.filePaths[0]
+  })
+  ipcMain.handle('sync:apply', async (_e, songAbs: string, videoMs: number, audioMs: number, backup: boolean, auto?: boolean) => {
+    const res = await applyDelay(songAbs, videoMs, audioMs, backup)
+    setSynced(songAbs, auto ? 'auto' : 'manual', res.delay)
+    await rescanFolders([songAbs])
+    notifyChanged()
+    return res
+  })
+  ipcMain.handle('sync:moveVideo', async (_e, videoAbs: string, songAbs: string) => {
+    const target = await moveVideoIntoSong(videoAbs, songAbs)
+    forgetVideo(videoAbs)
+    await rescanFolders([songAbs])
+    notifyChanged()
+    return target
+  })
+  ipcMain.handle('sync:releaseVideo', (_e, path: string) => releaseVideo(path))
+  ipcMain.handle('sync:autoDetect', async (_e, songAbs: string, videoAbs: string) => {
+    const ff = await findFfmpeg()
+    if (!ff) throw new Error('FFMPEG_NOT_FOUND: ffmpeg was not found on this PC')
+    return autoDetectDelay(songAbs, videoAbs, ff)
+  })
+  ipcMain.handle('sync:pickFfmpeg', () => pickFfmpeg(win()))
+  ipcMain.handle('sync:mixAudio', (_e, songAbs: string) => makeMix(songAbs))
+  ipcMain.handle('batch:start', async (_e, items: BatchItem[], opts: BatchOptions) => {
+    let saved = 0
+    try {
+      await runBatch(items, opts, (u) => {
+        win()?.webContents.send('batch:update', u)
+        if (u.type === 'result' && u.status === 'saved' && ++saved % 10 === 0) notifyChanged()
+      })
+    } finally {
+      notifyChanged()
+    }
+  })
+  ipcMain.on('batch:cancel', () => cancelBatch())
+  ipcMain.handle('batch:save', async (_e, entries: BatchSaveEntry[], opts: { move: boolean; backup: boolean }) => {
+    try {
+      return await saveChecked(entries, opts)
+    } finally {
+      notifyChanged()
+    }
+  })
+  ipcMain.handle('batch:undo', async (_e, u: BatchUndo) => {
+    await undoBatchItem(u)
+    notifyChanged()
+  })
+  ipcMain.on('sync:openLog', () => {
+    const p = delayLogPath()
+    if (existsSync(p)) void shell.openPath(p)
+  })
   ipcMain.handle('songdb:lastScan', () => lastScanMs())
   ipcMain.handle('songdb:getSetting', (_e, key: string) => getSetting(key))
-  ipcMain.handle('songdb:scan', async (_e, full: boolean) => {
-    const res = await scanLibrary(!!full, (done, total) => win()?.webContents.send('songdb:progress', { done, total }))
+  ipcMain.handle('songdb:scan', async (_e, full: boolean, force?: boolean) => {
+    const res = await scanLibrary(!!full, (done, total) => win()?.webContents.send('songdb:progress', { done, total }), !!force)
     // Setlist hashing caches folder lists too; keep it in step.
     invalidateLibraryIndex()
     return res
@@ -56,6 +177,12 @@ export function registerSongDbIpc(): void {
     setSetting('yargPlaylistDir', dirname(path))
     setSetting('yargPlaylistAuthor', author)
     return { path, count, skipped }
+  })
+
+  // Mark songs as synced by hand (or clear the mark) without changing anything on disk.
+  ipcMain.handle('songdb:markSynced', (_e, absList: string[], how: 'manual' | null) => {
+    for (const a of absList) setSynced(a, how)
+    notifyChanged()
   })
 
   ipcMain.handle('songdb:exportCsv', async (_e, absList: string[] | null) => {

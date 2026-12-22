@@ -9,25 +9,73 @@ import { INSTRUMENTS, formatLength, stripTags } from '../utils'
 import { Icon } from './Icon'
 import { PlInstruments } from './PlaylistImportModal'
 import { ToolHead } from './SetlistsView'
+import { VideoSyncDialog, VideoSyncQueue, type SyncQueueItem } from './VideoSyncDialog'
+import { BatchSyncDialog, type BatchEntry } from './BatchSyncDialog'
+import { FindVideosDialog, type FindSong } from './FindVideosDialog'
 import './SongDbView.css'
 
 type SortKey = 'artist' | 'title' | 'album' | 'genre' | 'year' | 'charter' | 'length' | 'video' | 'added'
-type VideoFilter = 'any' | 'has' | 'missing' | 'needsDelay' | 'hasDelay'
-type Problem = 'any' | 'noChart' | 'noIni' | 'noArt'
+/** Filter chips. Any number can be on; right-click makes one mean "not this". */
+type ChipKey =
+  | 'has' | 'missing' | 'needsDelay' | 'hasDelay' | 'auto' | 'manual' | 'notSynced' | 'venue' | 'multiple' | 'loose'
+  | 'noChart' | 'noIni' | 'noArt'
+type Chips = Partial<Record<ChipKey, 'on' | 'not'>>
+
+const CHIP_TEST: Record<ChipKey, (r: SongDbRow, loose: string | undefined) => boolean> = {
+  has: (r) => !!r.videoFile,
+  missing: (r) => !r.videoFile,
+  needsDelay: (r) => !!r.videoFile && r.videoStartTime === null,
+  hasDelay: (r) => !!r.videoFile && r.videoStartTime !== null,
+  auto: (r) => r.syncedBy === 'auto',
+  manual: (r) => r.syncedBy === 'manual',
+  notSynced: (r, l) => !r.syncedBy && !!(r.videoFile || l),
+  venue: (r) => r.hasVenue,
+  multiple: (r) => r.videoCount > 1,
+  loose: (r, l) => !r.videoFile && !!l,
+  noChart: (r) => !r.chartFile,
+  noIni: (r) => !r.hasIni,
+  noArt: (r) => !r.hasArt
+}
+const CHIP_KEYS = Object.keys(CHIP_TEST) as ChipKey[]
+
+/** A song has only one of these, so ticking several means "any of them". */
+const SYNC_STATE: ChipKey[] = ['auto', 'manual', 'notSynced']
+/** Pairs that can never both be true: turning one on turns the other off. */
+const CLASH: [ChipKey, ChipKey][] = [
+  ['has', 'missing'], ['needsDelay', 'missing'], ['hasDelay', 'missing'], ['multiple', 'missing'],
+  ['has', 'loose'], ['needsDelay', 'loose'], ['hasDelay', 'loose'], ['multiple', 'loose'],
+  ['needsDelay', 'hasDelay']
+]
+
+function chipsMatch(chips: Chips, r: SongDbRow, loose: string | undefined): boolean {
+  let anySync = false
+  let hitSync = false
+  for (const k of CHIP_KEYS) {
+    const want = chips[k]
+    if (!want) continue
+    const is = CHIP_TEST[k](r, loose)
+    if (want === 'not') {
+      if (is) return false
+    } else if (SYNC_STATE.includes(k)) {
+      anySync = true
+      hitSync ||= is
+    } else if (!is) return false
+  }
+  return !anySync || hitSync
+}
 
 const ROW_H = 38
 
 // Kept between visits to the tool within one session.
 let memo: {
   search: string
-  video: VideoFilter
-  problem: Problem
+  chips: Chips
   genre: string
   decade: string
   insts: string[]
   sort: SortKey
   asc: boolean
-} = { search: '', video: 'any', problem: 'any', genre: '', decade: '', insts: [], sort: 'artist', asc: true }
+} = { search: '', chips: {}, genre: '', decade: '', insts: [], sort: 'artist', asc: true }
 
 function cmp(a: string | number | null, b: string | number | null): number {
   if (a === b) return 0
@@ -82,20 +130,25 @@ export function SongDbView({ onReveal }: { onReveal: (rel: string) => void }): J
   const [notice, setNotice] = useState<string | null>(null)
 
   const [search, setSearch] = useState(memo.search)
-  const [video, setVideo] = useState<VideoFilter>(memo.video)
-  const [problem, setProblem] = useState<Problem>(memo.problem)
+  const [chips, setChips] = useState<Chips>(memo.chips)
   const [genre, setGenre] = useState(memo.genre)
   const [decade, setDecade] = useState(memo.decade)
   const [insts, setInsts] = useState<string[]>(memo.insts)
   const [sort, setSort] = useState<SortKey>(memo.sort)
   const [asc, setAsc] = useState(memo.asc)
   useEffect(() => {
-    memo = { search, video, problem, genre, decade, insts, sort, asc }
-  }, [search, video, problem, genre, decade, insts, sort, asc])
+    memo = { search, chips, genre, decade, insts, sort, asc }
+  }, [search, chips, genre, decade, insts, sort, asc])
 
   const [sel, setSel] = useState<Set<string>>(new Set())
   const [anchor, setAnchor] = useState<string | null>(null)
   const [plDialog, setPlDialog] = useState<{ name: string; author: string } | null>(null)
+  const [syncFor, setSyncFor] = useState<{ songAbs: string; videoPath: string | null } | null>(null)
+  const [syncQueue, setSyncQueue] = useState<SyncQueueItem[] | null>(null)
+  const [find, setFind] = useState<FindSong[] | null>(null)
+  const [batch, setBatch] = useState<BatchEntry[] | null>(null)
+  // Loose videos (Video library) that match songs without a video: song → video.
+  const [loose, setLoose] = useState<Record<string, string>>({})
 
   const flash = (s: string): void => {
     setNotice(s)
@@ -107,6 +160,7 @@ export function SongDbView({ onReveal }: { onReveal: (rel: string) => void }): J
       const [list, last] = await Promise.all([window.api.songDbList(), window.api.songDbLastScan()])
       setRows(list)
       setLastScan(last)
+      void window.api.videoLibForSongs().then(setLoose).catch(() => {})
       return { list, last }
     } catch (e) {
       setError(userMsg(e))
@@ -115,11 +169,13 @@ export function SongDbView({ onReveal }: { onReveal: (rel: string) => void }): J
   }, [])
 
   const scan = useCallback(
-    async (full: boolean) => {
+    async (full: boolean, force = false) => {
       setError(null)
-      setProgress({ done: 0, total: 0 })
       try {
-        const r = await window.api.songDbScan(full)
+        const r = await window.api.songDbScan(full, force)
+        if (r.skipped) return // a scan from the last few minutes is still good
+        // Keep the loose-video list current too (quick: file names only).
+        await window.api.videoLibScan().catch(() => null)
         await reload()
         const bits = [`${r.total} songs`]
         if (r.added) bits.push(`${r.added} new`)
@@ -163,32 +219,17 @@ export function SongDbView({ onReveal }: { onReveal: (rel: string) => void }): J
     return [...m.entries()].sort()
   }, [rows])
   const counts = useMemo(() => {
-    const c = { has: 0, missing: 0, needsDelay: 0, hasDelay: 0, noChart: 0, noIni: 0, noArt: 0 }
-    for (const r of rows ?? []) {
-      if (r.videoFile) {
-        c.has++
-        if (r.videoStartTime === null) c.needsDelay++
-        else c.hasDelay++
-      } else c.missing++
-      if (!r.chartFile) c.noChart++
-      if (!r.hasIni) c.noIni++
-      if (!r.hasArt) c.noArt++
-    }
+    const c = Object.fromEntries(CHIP_KEYS.map((k) => [k, 0])) as Record<ChipKey, number>
+    for (const r of rows ?? []) for (const k of CHIP_KEYS) if (CHIP_TEST[k](r, loose[r.abs])) c[k]++
     return c
-  }, [rows])
+  }, [rows, loose])
 
   // ── Filter + sort ──
   const visible = useMemo(() => {
     if (!rows) return []
     const words = search.toLowerCase().split(/\s+/).filter(Boolean)
     const out = rows.filter((r) => {
-      if (video === 'has' && !r.videoFile) return false
-      if (video === 'missing' && r.videoFile) return false
-      if (video === 'needsDelay' && !(r.videoFile && r.videoStartTime === null)) return false
-      if (video === 'hasDelay' && !(r.videoFile && r.videoStartTime !== null)) return false
-      if (problem === 'noChart' && r.chartFile) return false
-      if (problem === 'noIni' && r.hasIni) return false
-      if (problem === 'noArt' && r.hasArt) return false
+      if (!chipsMatch(chips, r, loose[r.abs])) return false
       if (genre && r.genre !== genre) return false
       if (decade && !(r.year && `${Math.floor(r.year / 10) * 10}s` === decade)) return false
       for (const i of insts) if (!hasPart(r.difficulties, i)) return false
@@ -204,7 +245,7 @@ export function SongDbView({ onReveal }: { onReveal: (rel: string) => void }): J
       return asc ? tie : -tie
     })
     return out
-  }, [rows, search, video, problem, genre, decade, insts, sort, asc])
+  }, [rows, search, chips, genre, decade, insts, sort, asc, loose])
 
   // Drop selections that are no longer in the list at all.
   useEffect(() => {
@@ -230,7 +271,7 @@ export function SongDbView({ onReveal }: { onReveal: (rel: string) => void }): J
   }, [rows !== null])
   useEffect(() => {
     scroller.current?.scrollTo({ top: 0 })
-  }, [search, video, problem, genre, decade, insts])
+  }, [search, chips, genre, decade, insts])
   const first = Math.max(0, Math.floor(scrollTop / ROW_H) - 8)
   const last = Math.min(visible.length, Math.ceil((scrollTop + viewH) / ROW_H) + 8)
   const slice = visible.slice(first, last)
@@ -302,6 +343,20 @@ export function SongDbView({ onReveal }: { onReveal: (rel: string) => void }): J
   // Selection outside the current filter still counts for exports.
   const selectedAll = useMemo(() => (rows ?? []).filter((r) => sel.has(r.abs)), [rows, sel])
   const hiddenSelected = selectedAll.length - selected.length
+  // Auto-sync: songs with a video, leaving out ones already auto-synced.
+  const [skipAuto, setSkipAuto] = useState(true)
+  const noVideo = selectedAll.filter((r) => !r.videoFile && !loose[r.abs])
+  const withVideo = selectedAll.filter((r) => r.videoFile || loose[r.abs])
+  const autoList = skipAuto ? withVideo.filter((r) => !r.syncedBy) : withVideo
+  const autoSkipped = withVideo.length - autoList.length
+  // The song single-song actions (sync, open folder) apply to: the only one
+  // selected, else the only visible one selected, else the one clicked last.
+  const single =
+    selectedAll.length === 1
+      ? selectedAll[0]
+      : selected.length === 1
+        ? selected[0]
+        : (anchor && sel.has(anchor) ? selectedAll.find((r) => r.abs === anchor) : undefined) ?? null
 
   const headerSort = (k: SortKey): void => {
     if (sort === k) setAsc(!asc)
@@ -346,31 +401,57 @@ export function SongDbView({ onReveal }: { onReveal: (rel: string) => void }): J
       setError(userMsg(e))
     }
   }
-  const syncVideo = async (r: SongDbRow): Promise<void> => {
-    try {
-      const ok = await window.api.songDbSyncVideo(r.abs)
-      if (ok) flash(`Opened the video delay tool for ${stripTags(r.title)}. This list updates when you close it.`)
-    } catch (e) {
-      setError(userMsg(e))
-    }
+  const syncVideo = (r: SongDbRow): void => {
+    setSyncFor({ songAbs: r.abs, videoPath: r.videoFile ? null : loose[r.abs] ?? null })
   }
 
-  const filtersOn = !!(search || video !== 'any' || problem !== 'any' || genre || decade || insts.length)
+  const filtersOn = !!(search || Object.keys(chips).length || genre || decade || insts.length)
   const clearFilters = (): void => {
     setSearch('')
-    setVideo('any')
-    setProblem('any')
+    setChips({})
     setGenre('')
     setDecade('')
     setInsts([])
   }
 
-  const chip = (on: boolean, label: string, count: number | null, onClick: () => void, title?: string): JSX.Element => (
-    <button type="button" className={`sdb__chip ${on ? 'sdb__chip--on' : ''}`} onClick={onClick} title={title}>
-      {label}
-      {count !== null ? <span className="sdb__chipn">{count}</span> : null}
-    </button>
-  )
+  /** Click: on / off. Right-click: "not this" / off. */
+  const flipChip = (k: ChipKey, to: 'on' | 'not'): void =>
+    setChips((c) => {
+      const n = { ...c }
+      if (n[k] === to) {
+        delete n[k]
+        return n
+      }
+      n[k] = to
+      if (to === 'on') {
+        for (const [a, b] of CLASH) {
+          const other = a === k ? b : b === k ? a : null
+          if (other && n[other] === 'on') delete n[other]
+        }
+      }
+      return n
+    })
+
+  const chip = (k: ChipKey, label: string, title?: string): JSX.Element => {
+    const st = chips[k]
+    return (
+      <button
+        type="button"
+        className={`sdb__chip ${st === 'on' ? 'sdb__chip--on' : st === 'not' ? 'sdb__chip--not' : ''}`}
+        aria-pressed={!!st}
+        onClick={() => flipChip(k, 'on')}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          flipChip(k, 'not')
+        }}
+        title={`${title ? `${title}\n` : ''}Click to filter, right-click for the opposite`}
+      >
+        {st === 'not' ? <span className="sdb__chipnot">not</span> : null}
+        <span className="sdb__chiplabel">{label}</span>
+        <span className="sdb__chipn">{st === 'not' ? (rows?.length ?? 0) - counts[k] : counts[k]}</span>
+      </button>
+    )
+  }
 
   return (
     <div className="ltool sdb" style={{ '--sc': 'var(--accent-2)' } as React.CSSProperties}>
@@ -394,7 +475,7 @@ export function SongDbView({ onReveal }: { onReveal: (rel: string) => void }): J
             Scanning{progress.total ? ` ${progress.done.toLocaleString()} / ${progress.total.toLocaleString()}` : '…'}
           </span>
         ) : null}
-        <button className="lib__btn" disabled={!!progress} onClick={() => void scan(false)} title="Pick up new, changed and removed songs">
+        <button className="lib__btn" disabled={!!progress} onClick={() => void scan(false, true)} title="Pick up new, changed and removed songs">
           <Icon name="refresh" size={14} /> Rescan
         </button>
         <button className="lib__btn" disabled={!!progress} onClick={() => void scan(true)} title="Re-read every song folder from scratch">
@@ -422,15 +503,21 @@ export function SongDbView({ onReveal }: { onReveal: (rel: string) => void }): J
         </div>
         <div className="sdb__row">
           <span className="ltool__label">Video</span>
-          {chip(video === 'has', 'Has video', counts.has, () => setVideo(video === 'has' ? 'any' : 'has'))}
-          {chip(video === 'missing', 'No video', counts.missing, () => setVideo(video === 'missing' ? 'any' : 'missing'))}
-          {chip(video === 'needsDelay', 'Video, no delay set', counts.needsDelay, () => setVideo(video === 'needsDelay' ? 'any' : 'needsDelay'), 'Has a video but no video_start_time in song.ini')}
-          {chip(video === 'hasDelay', 'Delay set', counts.hasDelay, () => setVideo(video === 'hasDelay' ? 'any' : 'hasDelay'))}
+          {chip('has', 'Has video')}
+          {chip('missing', 'No video')}
+          {chip('needsDelay', 'Video, no delay set', 'Has a video but no video_start_time in song.ini')}
+          {chip('hasDelay', 'Delay set')}
+          {chip('auto', 'Auto-synced', 'Songs whose delay was set by auto-detect in this app')}
+          {chip('manual', 'Synced by hand', 'Songs whose delay you set yourself in this app')}
+          {chip('notSynced', 'Not synced yet', 'Songs that have a video (or one waiting in your Video library) and have not been synced in this app')}
+          {chip('venue', 'Has venue', 'The chart has a VENUE track (lighting and camera cues)')}
+          {chip('multiple', 'Multiple videos', 'More than one video file in the song folder')}
+          {chip('loose', 'Video in library', 'No video in the song folder, but a matching video is in your Video library')}
           <span className="sdb__gap" />
           <span className="ltool__label">Check</span>
-          {chip(problem === 'noChart', 'No chart', counts.noChart, () => setProblem(problem === 'noChart' ? 'any' : 'noChart'))}
-          {chip(problem === 'noIni', 'No song.ini', counts.noIni, () => setProblem(problem === 'noIni' ? 'any' : 'noIni'))}
-          {chip(problem === 'noArt', 'No album art', counts.noArt, () => setProblem(problem === 'noArt' ? 'any' : 'noArt'))}
+          {chip('noChart', 'No chart')}
+          {chip('noIni', 'No song.ini')}
+          {chip('noArt', 'No album art')}
         </div>
         <div className="sdb__row">
           <span className="ltool__label">Parts</span>
@@ -495,15 +582,81 @@ export function SongDbView({ onReveal }: { onReveal: (rel: string) => void }): J
           <button className="lib__btn" onClick={() => void exportCsv(true)}>
             <Icon name="file" size={14} /> Export CSV
           </button>
-          {selectedAll.length === 1 ? (
+          <button
+            className="lib__btn"
+            title="Mark the selected songs as already synced, so they drop out of Not synced yet and Auto-sync. Nothing on disk changes."
+            onClick={() => void window.api.songDbMarkSynced(selectedAll.map((r) => r.abs), 'manual')}
+          >
+            <Icon name="check" size={14} /> Mark as synced
+          </button>
+          {selectedAll.some((r) => r.syncedBy) ? (
+            <button
+              className="lib__btn"
+              title="Forget that the selected songs were synced here"
+              onClick={() => void window.api.songDbMarkSynced(selectedAll.map((r) => r.abs), null)}
+            >
+              Clear mark
+            </button>
+          ) : null}
+          {noVideo.length ? (
+            <button
+              className="lib__btn"
+              title="Search YouTube for the selected songs that have no video, download the ones you pick, then auto-sync them"
+              onClick={() => setFind(noVideo.map((r) => ({ songAbs: r.abs, title: r.title, artist: r.artist, seconds: r.lengthSeconds })))}
+            >
+              <Icon name="search" size={14} /> Find videos ({noVideo.length})
+            </button>
+          ) : null}
+          {selectedAll.some((r) => r.videoFile || loose[r.abs]) ? (
             <>
-              <button className="lib__btn" onClick={() => void syncVideo(selectedAll[0])}>
-                <Icon name="play" size={14} /> Sync video…
+              <button
+                className="lib__btn"
+                disabled={!autoList.length}
+                title="Auto-detect the delay for the selected songs that have a video; high confidence is saved for you"
+                onClick={() => {
+                  const keep = new Set(autoList.map((r) => r.abs))
+                  const order = [...selected, ...selectedAll.filter((r) => !selected.includes(r))].filter((r) => keep.has(r.abs))
+                  const sep = (p: string): string => (p.includes('\\') ? '\\' : '/')
+                  setBatch(
+                    order.map((r) => ({
+                      songAbs: r.abs,
+                      videoPath: r.videoFile ? `${r.abs}${sep(r.abs)}${r.videoFile}` : loose[r.abs],
+                      title: r.title,
+                      artist: r.artist
+                    }))
+                  )
+                }}
+              >
+                <Icon name="lightbulb" size={14} /> Auto-sync ({autoList.length})
               </button>
-              <button className="lib__btn" onClick={() => window.api.songDbReveal(selectedAll[0].abs)}>
+              <label className="sdb__chk" title="Songs already synced in this app (auto-detect or by hand) are left out of Auto-sync">
+                <input type="checkbox" checked={skipAuto} onChange={(e) => setSkipAuto(e.target.checked)} /> Skip songs already synced here
+                {skipAuto && autoSkipped ? ` (${autoSkipped})` : ''}
+              </label>
+            </>
+          ) : null}
+          {selectedAll.length > 1 ? (
+            <button
+              className="lib__btn"
+              title="Sync the selected songs one after another, in the order shown"
+              onClick={() => {
+                // Visible order first, then any selected songs hidden by filters.
+                const order = [...selected, ...selectedAll.filter((r) => !selected.includes(r))]
+                setSyncQueue(order.map((r) => ({ songAbs: r.abs, videoPath: r.videoFile ? null : loose[r.abs] ?? null })))
+              }}
+            >
+              <Icon name="playlist" size={14} /> Sync videos ({selectedAll.length})
+            </button>
+          ) : null}
+          {single ? (
+            <>
+              <button className="lib__btn" onClick={() => syncVideo(single)} title={`Sync video for ${stripTags(single.title)}`}>
+                <Icon name="play" size={14} /> Sync video{selectedAll.length > 1 ? `: ${stripTags(single.title)}` : '…'}
+              </button>
+              <button className="lib__btn" onClick={() => window.api.songDbReveal(single.abs)}>
                 <Icon name="external" size={14} /> Open folder
               </button>
-              <button className="lib__btn" onClick={() => onReveal(selectedAll[0].rel)}>
+              <button className="lib__btn" onClick={() => onReveal(single.rel)}>
                 <Icon name="folder" size={14} /> Show in library
               </button>
             </>
@@ -575,21 +728,33 @@ export function SongDbView({ onReveal }: { onReveal: (rel: string) => void }): J
                       {r.videoFile ? (
                         <span
                           className={`sdb__vid ${r.videoStartTime === null ? 'sdb__vid--warn' : ''}`}
-                          title={`${r.videoFile}${r.videoStartTime === null ? ' · no video_start_time yet' : ` · video_start_time = ${r.videoStartTime} ms`}`}
+                          title={`${r.videoCount > 1 ? `${r.videoCount} video files in this folder\n` : ''}${r.videoFile}${r.videoStartTime === null ? ' · no video_start_time yet' : ` · video_start_time = ${r.videoStartTime} ms`}`}
                         >
                           {r.videoFile.slice(r.videoFile.lastIndexOf('.') + 1).toUpperCase()}
                           {r.videoStartTime !== null ? ` ${r.videoStartTime} ms` : ' · no delay'}
+                          {r.videoCount > 1 ? ` · ×${r.videoCount}` : ''}
+                          {r.syncedBy ? (r.syncedBy === 'auto' ? ' · auto' : ' · by hand') : ''}
+                        </span>
+                      ) : loose[r.abs] ? (
+                        <span className="sdb__vid sdb__vid--loose" title={`Matching video in your library:\n${loose[r.abs]}`}>
+                          in library
                         </span>
                       ) : (
                         <span className="sdb__dim">–</span>
                       )}
+                      {r.hasVenue ? (
+                        <span className="sdb__dim" title="The chart has a VENUE track (lighting and camera cues)">
+                          {' '}
+                          · venue
+                        </span>
+                      ) : null}
                       <button
                         type="button"
                         className="ltool__iconbtn sdb__sync"
-                        title="Sync video with the Yarg Video Delay tool"
+                        title="Sync video"
                         onClick={(e) => {
                           e.stopPropagation()
-                          void syncVideo(r)
+                          syncVideo(r)
                         }}
                       >
                         <Icon name="play" size={12} />
@@ -603,6 +768,58 @@ export function SongDbView({ onReveal }: { onReveal: (rel: string) => void }): J
           </div>
         </div>
       )}
+
+      {syncFor ? (
+        <VideoSyncDialog
+          songAbs={syncFor.songAbs}
+          videoPath={syncFor.videoPath}
+          onClose={() => {
+            setSyncFor(null)
+            void reload()
+          }}
+        />
+      ) : null}
+
+      {find ? (
+        <FindVideosDialog
+          songs={find}
+          onClose={() => {
+            setFind(null)
+            void reload()
+          }}
+          onDone={(entries) => {
+            setFind(null)
+            setBatch(entries)
+            void reload()
+          }}
+        />
+      ) : null}
+
+      {batch ? (
+        <BatchSyncDialog
+          items={batch}
+          onClose={(msg) => {
+            setBatch(null)
+            if (msg) flash(msg)
+            void reload()
+          }}
+          onReview={(q) => {
+            setBatch(null)
+            setSyncQueue(q)
+          }}
+        />
+      ) : null}
+
+      {syncQueue ? (
+        <VideoSyncQueue
+          items={syncQueue}
+          onClose={(msg) => {
+            setSyncQueue(null)
+            if (msg) flash(msg)
+            void reload()
+          }}
+        />
+      ) : null}
 
       {plDialog ? (
         <div className="sdb__modal" onMouseDown={() => setPlDialog(null)}>

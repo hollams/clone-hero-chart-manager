@@ -13,6 +13,7 @@ import { initAutoUpdate } from './core/autoupdate'
 import { getCurrentReleaseNotes } from './core/update'
 import { isMac, isWin } from './core/platform'
 import { handleAudioProtocol, registerAudioScheme } from './core/localaudio'
+import { handleVideoProtocol } from './core/localvideo'
 import { closeCatalog, ensureCatalogSeed, initCatalog, upgradeCatalogFromSeed } from './core/catalog'
 import { startCatalogReader, stopCatalogReader } from './core/catalogreader'
 import { DATA_VERSION as CATALOG_DATA_VERSION, scheduleCatalogSync, stopCatalogSync } from './core/catalogsync'
@@ -56,6 +57,7 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     setMacDockIcon()
     handleAudioProtocol()
+    handleVideoProtocol()
     setupAppMenu()
     registerIpc()
     createOverlay()

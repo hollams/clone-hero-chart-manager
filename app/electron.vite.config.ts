@@ -10,7 +10,9 @@ export default defineConfig({
         input: {
           index: resolve(__dirname, 'src/main/index.ts'),
           // Čtecí vlákno katalogu (worker_threads) — samostatný soubor vedle index.js.
-          catalogworker: resolve(__dirname, 'src/main/core/catalogworker.ts')
+          catalogworker: resolve(__dirname, 'src/main/core/catalogworker.ts'),
+          // Auto-sync audio analysis (YARG additions).
+          autosyncworker: resolve(__dirname, 'src/main/core/autosyncworker.ts')
         }
       }
     }

@@ -381,7 +381,7 @@ export interface AppConfig {
   /** Poslední řazení v Library (klíč z nabídky řazení + směr), obnoví se po restartu. */
   librarySort: { key: string; dir: 1 | -1 }
   /** Poslední otevřená složka / nástroj Library a rozbalený panel filtrů, obnoví se po restartu. */
-  libraryLast: { cwd: string; tool: 'setlists' | 'duplicates' | 'songdb' | null; filtersOpen: boolean; allSongs?: boolean } | null
+  libraryLast: { cwd: string; tool: 'setlists' | 'duplicates' | 'songdb' | 'videolib' | null; filtersOpen: boolean; allSongs?: boolean } | null
   /** Poslední poloha a velikost hlavního okna (DIP); null = výchozí uprostřed. */
   windowState: { x: number; y: number; width: number; height: number; maximized: boolean } | null
   /** Chart z Chorus Encore: 'folder' = rozbalit do složky písně (výchozí,
@@ -586,15 +586,55 @@ export interface RendererApi {
   listSongFolders(): Promise<string[]>
   // ── Song database (YARG additions) ──
   songDbList(): Promise<SongDbRow[]>
-  songDbScan(full: boolean): Promise<SongDbScanResult>
+  /** `force` scans even if a scan finished a few minutes ago (the Rescan buttons). */
+  songDbScan(full: boolean, force?: boolean): Promise<SongDbScanResult>
   songDbLastScan(): Promise<number | null>
   onSongDbProgress(cb: (p: { done: number; total: number }) => void): () => void
   onSongDbChanged(cb: () => void): () => void
   songDbExportYargPlaylist(absList: string[], name: string, author: string): Promise<{ path: string; count: number; skipped: number } | null>
+  songDbMarkSynced(absList: string[], how: 'manual' | null): Promise<void>
   songDbExportCsv(absList: string[] | null): Promise<string | null>
   songDbSyncVideo(abs: string): Promise<boolean>
   songDbReveal(abs: string): void
   songDbGetSetting(key: string): Promise<string | null>
+  songDbSetSetting(key: string, value: string): Promise<void>
+  songDbGet(abs: string): Promise<SongDbRow | null>
+  // ── Video library + in-app video sync (YARG additions) ──
+  videoLibList(): Promise<VideoLibRow[]>
+  videoLibScan(): Promise<{ total: number; ms: number }>
+  videoLibLastScan(): Promise<number | null>
+  videoLibFolders(): Promise<string[]>
+  videoLibAddFolder(): Promise<string[]>
+  videoLibRemoveFolder(path: string): Promise<string[]>
+  videoLibSetMatch(path: string, songAbs: string | null): Promise<void>
+  videoLibForSongs(): Promise<Record<string, string>>
+  videoLibForSong(songAbs: string): Promise<VideoLibRow[]>
+  videoLibOpen(path: string): void
+  videoLibShow(path: string): void
+  syncAudioFiles(songAbs: string): Promise<SyncAudioFile[]>
+  syncPickVideo(): Promise<string | null>
+  syncApply(songAbs: string, videoMs: number, audioMs: number, backup: boolean, auto?: boolean): Promise<{ delay: number; backup: string | null }>
+  syncMoveVideo(videoAbs: string, songAbs: string): Promise<string>
+  syncReleaseVideo(path: string): Promise<void>
+  syncOpenLog(): void
+  /** Throws an error containing FFMPEG_NOT_FOUND when ffmpeg can't be found. */
+  syncAutoDetect(songAbs: string, videoAbs: string): Promise<AutoSyncResult>
+  syncPickFfmpeg(): Promise<string | null>
+  /** Mix all of a song's tracks into one file for the sync screen; returns its path. */
+  syncMixAudio(songAbs: string): Promise<string>
+  ytStatus(): Promise<YtStatus>
+  /** Get or update yt-dlp; returns its version. */
+  ytInstall(): Promise<string>
+  ytSearch(query: string): Promise<YtResult[]>
+  ytGet(jobId: string, req: YtRequest): void
+  /** Stop a download, or delete the file it made. */
+  ytCancel(jobId: string): Promise<void>
+  onYtUpdate(cb: (u: YtJobUpdate) => void): () => void
+  batchStart(items: BatchItem[], opts: BatchOptions): Promise<void>
+  batchCancel(): void
+  batchUndo(u: BatchUndo): Promise<void>
+  batchSave(entries: BatchSaveEntry[], opts: { move: boolean; backup: boolean }): Promise<{ index: number; undo?: BatchUndo; error?: string }[]>
+  onBatchUpdate(cb: (u: BatchUpdate) => void): () => void
   /** Normalizované klíče (artist|title) písní už v knihovně — pro „In library" nápovědu. */
   ownedSongKeys(): Promise<string[]>
   /** Relativní cesty (k Songs) položek odpovídajících písni (duplikáty = víc než jedna). */
@@ -846,6 +886,13 @@ export interface SongDbRow {
   chartSha1: string | null
   /** Background video file name inside the folder, or null. */
   videoFile: string | null
+  /** How many video files are in the folder (more than one is worth a look). */
+  videoCount: number
+  /** The chart has a VENUE track (lighting and camera cues). */
+  hasVenue: boolean
+  /** When (ms since epoch) and how the delay was set in this app, or null if it wasn't. */
+  syncedMs: number | null
+  syncedBy: 'auto' | 'manual' | null
   /** video_start_time from song.ini (ms), or null when not set. */
   videoStartTime: number | null
   stems: boolean
@@ -855,9 +902,130 @@ export interface SongDbRow {
 }
 
 export interface SongDbScanResult {
+  /** True when a recent scan was reused and no folders were read. */
+  skipped?: boolean
   total: number
   added: number
   updated: number
   removed: number
   ms: number
 }
+
+
+/** A loose video in your video folders (main/core/videolib.ts). */
+export interface VideoLibRow {
+  path: string
+  file: string
+  size: number
+  mtimeMs: number
+  /** Parsed from the file name. */
+  artist: string
+  title: string
+  quality: string
+  /** The charted song this video belongs to, if any. */
+  match: { abs: string; artist: string; title: string; hasVideo: boolean; videoStartTime: number | null } | null
+  /** Match set by hand (or marked as "no chart"). */
+  manual: boolean
+  noChart: boolean
+}
+
+export interface SyncAudioFile {
+  name: string
+  abs: string
+}
+
+/** Result of auto-detecting the video delay (main/core/autosync.ts). */
+export interface AutoSyncResult {
+  delayMs: number
+  confidence: 'high' | 'medium' | 'low'
+  /** How far the best match stands out from all other offsets. */
+  zscore: number
+  ratio: number
+  /** Best delay found in three separate parts of the song. */
+  sectionsMs: (number | null)[]
+  consistent: boolean
+  /** Share of the song the video covers at this delay (0–1). */
+  coverage: number
+  songSeconds: number
+  videoSeconds: number
+  ms: number
+}
+
+/** One song for batch auto-sync. */
+export interface BatchItem {
+  songAbs: string
+  videoPath: string | null
+}
+
+export interface BatchOptions {
+  /** Save high-confidence results straight away. */
+  autoSave: boolean
+  move: boolean
+  backup: boolean
+  /** Songs that already have a delay: leave it alone if the new one is this close (ms). */
+  minChangeMs: number
+}
+
+/** A ticked batch result to save. */
+export interface BatchSaveEntry {
+  index: number
+  songAbs: string
+  videoPath: string | null
+  delayMs: number
+}
+
+/** What a batch save changed, so it can be undone. */
+export interface BatchUndo {
+  songAbs: string
+  prevStart: number | null
+  videoFrom: string | null
+  videoTo: string | null
+}
+
+// ── Find videos (yt-dlp) ──
+export interface YtStatus {
+  /** yt-dlp version, or null when it isn't installed. */
+  version: string | null
+  ffmpeg: boolean
+  /** Deno or Node 22+ found (YouTube downloads need one). */
+  js: boolean
+  /** Where downloads go; null = a new folder in Videos. */
+  folder: string | null
+}
+export interface YtResult {
+  id: string
+  url: string
+  title: string
+  channel: string
+  seconds: number | null
+  views: number | null
+}
+export interface YtRequest {
+  songAbs: string
+  url: string
+  artist: string
+  title: string
+}
+export interface YtJobUpdate {
+  jobId: string
+  state: 'downloading' | 'done' | 'failed'
+  pct?: number
+  path?: string
+  error?: string
+}
+
+export type BatchUpdate =
+  | { type: 'start'; index: number }
+  | {
+      type: 'result'
+      index: number
+      /** unchanged = the song's existing delay already matches the new one. */
+      status: 'saved' | 'review' | 'failed' | 'unchanged'
+      /** The song's video_start_time before this run (null if none). */
+      prevStart?: number | null
+      result?: AutoSyncResult
+      undo?: BatchUndo
+      error?: string
+    }
+  | { type: 'done'; index: number }
+  | { type: 'cancelled'; index: number }

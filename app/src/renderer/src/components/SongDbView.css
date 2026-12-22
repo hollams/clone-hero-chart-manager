@@ -82,6 +82,18 @@
   border-color: rgba(var(--accent-rgb), 0.7);
   background: rgba(var(--accent-rgb), 0.18);
 }
+.sdb__chip--not {
+  color: var(--text);
+  border-color: rgba(255, 107, 107, 0.6);
+  background: rgba(255, 107, 107, 0.12);
+}
+.sdb__chipnot {
+  color: #ff8a8a;
+}
+.sdb__chip--not .sdb__chiplabel {
+  text-decoration: line-through;
+  text-decoration-color: rgba(255, 138, 138, 0.7);
+}
 .sdb__chipn {
   font-size: 11px;
   color: var(--text-faint);
@@ -364,4 +376,54 @@ span.sdb__th {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 4px;
+}
+
+/* Video library (YARG additions) */
+.vlib__grid {
+  grid-template-columns: minmax(110px, 1.1fr) minmax(140px, 1.6fr) 62px 70px minmax(180px, 1.8fr) 250px !important;
+}
+.vlib__folders {
+  gap: 8px;
+}
+.vlib__folder {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px 3px 10px;
+  border-radius: var(--r-pill);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.vlib__match {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.vlib__mtitle {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.vlib__acts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  justify-content: flex-end;
+}
+.vlib__sync {
+  padding: 4px 10px !important;
+  font-size: 12px !important;
+  min-width: 96px;
+  justify-content: center;
+}
+.sdb__vid--loose {
+  background: rgba(var(--accent-rgb), 0.18);
+  color: var(--accent-2);
+}
+.vlib__match .sdb__vid {
+  flex: none;
 }

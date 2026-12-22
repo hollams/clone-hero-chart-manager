@@ -50,6 +50,12 @@ export function registerAudioScheme(): void {
     {
       scheme: AUDIO_SCHEME,
       privileges: { supportFetchAPI: true, stream: true, secure: true, standard: true }
+    },
+    // Video for the in-app video sync tool (YARG additions, see localvideo.ts).
+    // Electron allows only one registerSchemesAsPrivileged call, so it lives here.
+    {
+      scheme: 'chm-video',
+      privileges: { supportFetchAPI: true, stream: true, secure: true, standard: true }
     }
   ])
 }
