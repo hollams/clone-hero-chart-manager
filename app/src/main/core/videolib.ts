@@ -143,15 +143,22 @@ export async function scanVideos(): Promise<{ total: number; ms: number }> {
   setAllowedVideoFolders(folders)
   const found: { path: string; size: number; mtime: number }[] = []
   for (const f of folders) await collect(f, found)
+  // A folder that can't be reached right now (drive unplugged) keeps its videos
+  // in the list. Checked after the walk, in case it went away part-way.
+  const offline = folders.filter((f) => !existsSync(f))
   const d = db()
   const now = Date.now()
   const ins = d.prepare(`INSERT OR REPLACE INTO videos (path, file, size, mtime_ms, scanned_ms) VALUES (?, ?, ?, ?, ?)`)
   d.transaction(() => {
-    d.exec(`DELETE FROM videos`)
+    const del = d.prepare(`DELETE FROM videos WHERE path = ?`)
+    for (const { path } of d.prepare(`SELECT path FROM videos`).all() as { path: string }[]) {
+      if (!offline.some((f) => inside(path, f))) del.run(path)
+    }
     for (const v of found) ins.run(v.path, basename(v.path), v.size, v.mtime, now)
   })()
   setSetting('videoLastScan', String(now))
-  return { total: found.length, ms: Date.now() - t0 }
+  const { total } = d.prepare(`SELECT count(*) AS total FROM videos`).get() as { total: number }
+  return { total, ms: Date.now() - t0 }
 }
 
 export function forgetVideo(path: string): void {

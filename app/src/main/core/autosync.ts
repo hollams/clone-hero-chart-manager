@@ -78,7 +78,7 @@ export async function amixFilter(ff: string, n: number): Promise<string> {
         let out = ''
         p.stdout.on('data', (c: Buffer) => (out += c.toString()))
         p.on('error', () => res(false))
-        p.on('exit', () => res(/\bnormalize\b/.test(out)))
+        p.on('close', () => res(/\bnormalize\b/.test(out)))
       } catch {
         res(false)
       }
@@ -106,7 +106,8 @@ async function decode(ff: string, inputs: string[], maxSeconds: number | null): 
     p.stdout.on('data', (c: Buffer) => chunks.push(c))
     p.stderr.on('data', (c: Buffer) => (err += c.toString()))
     p.on('error', rej)
-    p.on('exit', (code) => {
+    // 'close', not 'exit': output can still be arriving when ffmpeg exits.
+    p.on('close', (code) => {
       const buf = Buffer.concat(chunks)
       if (code !== 0 && buf.length < SR * 4) {
         // No audio stream at all (e.g. a video-only file).
