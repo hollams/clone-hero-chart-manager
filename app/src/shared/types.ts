@@ -381,7 +381,7 @@ export interface AppConfig {
   /** Poslední řazení v Library (klíč z nabídky řazení + směr), obnoví se po restartu. */
   librarySort: { key: string; dir: 1 | -1 }
   /** Poslední otevřená složka / nástroj Library a rozbalený panel filtrů, obnoví se po restartu. */
-  libraryLast: { cwd: string; tool: 'setlists' | 'duplicates' | 'songdb' | 'videolib' | null; filtersOpen: boolean; allSongs?: boolean } | null
+  libraryLast: { cwd: string; tool: LibraryTool | null; filtersOpen: boolean; allSongs?: boolean } | null
   /** Poslední poloha a velikost hlavního okna (DIP); null = výchozí uprostřed. */
   windowState: { x: number; y: number; width: number; height: number; maximized: boolean } | null
   /** Chart z Chorus Encore: 'folder' = rozbalit do složky písně (výchozí,
@@ -599,6 +599,25 @@ export interface RendererApi {
   songDbGetSetting(key: string): Promise<string | null>
   songDbSetSetting(key: string, value: string): Promise<void>
   songDbGet(abs: string): Promise<SongDbRow | null>
+  // ── Album checker and wishlist (YARG additions) ──
+  myInstrument(): Promise<MyInstrument>
+  setMyInstrument(i: MyInstrument): Promise<void>
+  albumsList(): Promise<OwnedAlbum[]>
+  albumsOpen(key: string): Promise<AlbumOpenResult>
+  /** Stop lookups that are still waiting for MusicBrainz. */
+  albumsCancel(): void
+  albumsChoices(key: string): Promise<AlbumCandidate[]>
+  albumsSearch(text: string): Promise<AlbumCandidate[]>
+  albumsPick(c: AlbumCandidate, key: string | null): Promise<AlbumDetail>
+  albumsSetEdition(id: string, releaseId: string, key: string | null): Promise<AlbumDetail>
+  albumsRefresh(id: string, key: string | null): Promise<AlbumDetail | null>
+  albumsMark(id: string, track: string, mark: 'have' | 'ignore' | null): Promise<void>
+  wishlistList(): Promise<{ rows: WishRow[]; catalogReady: boolean }>
+  /** Returns how many were added (ones already on the list are skipped). */
+  wishlistAdd(items: WishInput[]): Promise<number>
+  wishlistUpdate(id: number, patch: { kind?: WishKind; notes?: string; done?: boolean }): Promise<void>
+  wishlistRemove(ids: number[]): Promise<void>
+  wishlistExportCsv(ids: number[]): Promise<string | null>
   // ── Video library + in-app video sync (YARG additions) ──
   videoLibList(): Promise<VideoLibRow[]>
   videoLibScan(): Promise<{ total: number; ms: number }>
@@ -1036,3 +1055,120 @@ export type BatchUpdate =
     }
   | { type: 'done'; index: number }
   | { type: 'cancelled'; index: number }
+
+// ── Album checker and wishlist (YARG additions) ──
+
+export type LibraryTool = 'setlists' | 'duplicates' | 'songdb' | 'videolib' | 'albums' | 'wishlist'
+
+/** The part you play; albums and the wishlist only count songs that have it. */
+export type MyInstrument = 'any' | 'guitar' | 'bass' | 'drums' | 'keys' | 'vocals'
+
+/** A chart in the catalog. */
+export interface ChartHit {
+  song: SongResult
+  /** "live" etc. when it isn't the wanted version. */
+  variant: string
+  /** Has a part for your instrument. */
+  plays: boolean
+}
+
+/** An album on MusicBrainz ("release group"). */
+export interface AlbumCandidate {
+  id: string
+  title: string
+  artist: string
+  year: number | null
+  /** Album, EP, Single… */
+  type: string
+  /** Live, Compilation, Soundtrack… */
+  kinds: string[]
+  releases: number
+}
+
+export interface AlbumEdition {
+  id: string
+  title: string
+  date: string
+  country: string
+  note: string
+  format: string
+  tracks: number
+  official: boolean
+}
+
+/** An album you own songs from. */
+export interface OwnedAlbum {
+  key: string
+  artist: string
+  album: string
+  year: number | null
+  /** Different songs tagged with this album that have your instrument. */
+  songs: number
+  /** Filled in once the album has been checked. */
+  checked: { have: number; other: number; noPart: number; total: number } | null
+}
+
+export interface AlbumTrackRow {
+  key: string
+  disc: number
+  n: number
+  title: string
+  artist: string
+  lengthSeconds: number | null
+  /** 'other' = you have it, but from another album; 'nopart' = you have it, without your instrument. */
+  status: 'have' | 'other' | 'nopart' | 'missing' | 'ignored'
+  /** Set by hand. */
+  mark: 'have' | 'ignore' | null
+  /** Your song, when there is one. */
+  song: { abs: string; title: string; album: string; variant: string } | null
+  charts: ChartHit[]
+  wishId: number | null
+}
+
+export interface AlbumDetail {
+  /** Your album's key, or null when you own nothing from it. */
+  key: string | null
+  id: string
+  title: string
+  artist: string
+  year: number | null
+  kinds: string[]
+  editionId: string
+  editions: AlbumEdition[]
+  tracks: AlbumTrackRow[]
+  instrument: MyInstrument
+  /** False while the chart catalog is still being downloaded. */
+  catalogReady: boolean
+}
+
+/** `detail`, or the choices when no album is a clear match. */
+export interface AlbumOpenResult {
+  detail: AlbumDetail | null
+  candidates: AlbumCandidate[]
+}
+
+export type WishKind = 'find' | 'make'
+
+export interface WishRow {
+  id: number
+  artist: string
+  title: string
+  album: string
+  kind: WishKind
+  notes: string
+  addedMs: number
+  /** When it turned up in your library, or was ticked off by hand. */
+  doneMs: number | null
+  /** The song that ticked it off, if it was found automatically. */
+  doneAbs: string | null
+  /** The part it must have, as set when you added it. */
+  part: MyInstrument
+  charts: ChartHit[]
+}
+
+export interface WishInput {
+  artist: string
+  title: string
+  album: string
+  kind: WishKind
+}

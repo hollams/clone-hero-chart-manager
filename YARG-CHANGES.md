@@ -46,6 +46,28 @@ Everything below was added on top of the fork. Nothing here changes the original
 - "Match to a song…" fixes a wrong or missing match by hand, or marks a video as having no chart.
 - "Find chart" searches the chart catalog for videos with no chart yet.
 
+## Albums (Library > Tools > Albums)
+- Lists the albums you have songs from. Open one to see its full tracklist and which songs you're missing.
+  Any other album can be looked up by typing it in the search box and choosing "Look up online".
+- Tracklists come from MusicBrainz (free, no account). It is often busy, so a first lookup can take up to a minute;
+  answers are saved in `library.db`. The artist and album name are sent to MusicBrainz, nothing else about your library.
+- "All albums" at the top left goes back to the list, and so do Esc, Alt+Left and the mouse's back button.
+- Starts with the original standard edition; pick another edition from the menu, or use "Change album" if it's the wrong one.
+- A song you have from another album counts, and is labelled with that album (and "live", "acoustic" and so on).
+- **My instrument** (Drums unless you change it; shared with the Wishlist): only songs with that part count. One you have
+  without it shows as "Have it, no drums" and counts as missing. Your songs' parts are read from the notes, not song.ini,
+  which is often wrong. "Get chart" only offers charts that list the part.
+- Missing songs show whether the chart catalog has a chart, with a download button. "I have this" and "Ignore this track"
+  fix wrong matches and leave out intros and skits.
+
+## Wishlist (Library > Tools > Wishlist)
+- Songs to find or get made, with notes. Add them from an album or by hand.
+- Each song remembers the instrument it was added for ("needs drums"), also in copied and exported lists.
+- A song ticks itself off when it turns up in your library with that part. A live version doesn't tick off a studio one, and songs you
+  already had when you added the wish don't count. "Still want it" puts it back.
+- "Copy list" and "Export CSV" use the songs shown, for example only the "Get made" ones.
+- Finished downloads now go into the song database right away, without a rescan.
+
 ## Building a real app
 - Run `BUILD-APP.cmd` (repo root). It runs `npm run dist:yarg` and opens `app\dist`.
 - Uses `app/build/electron-builder.yarg.cjs`: product name "Yarg Chart Manager", installer plus portable,

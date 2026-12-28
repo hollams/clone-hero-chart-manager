@@ -9,6 +9,9 @@ import { RichText } from './RichText'
 import { LocalPreview } from './LocalPreview'
 import { SongDbView } from './SongDbView'
 import { VideoLibraryView } from './VideoLibraryView'
+import { AlbumsView, albumsBack } from './AlbumsView'
+import { WishlistView } from './WishlistView'
+import type { LibraryTool } from '../../../shared/types'
 import { DuplicatesView } from './DuplicatesView'
 import { Icon, type IconName } from './Icon'
 import { InstrumentDifficulty } from './InstrumentDifficulty'
@@ -111,7 +114,8 @@ const CARD_ROW_COMPACT = 60
 const VIRT_MIN = 120
 const VIRT_OVERSCAN = 8
 /** Otevřený nástroj knihovny (Setlists / Duplicates) — přežije přepnutí do hledání. */
-let lastTool: 'setlists' | 'duplicates' | 'songdb' | 'videolib' | null = null
+const TOOLS: LibraryTool[] = ['setlists', 'duplicates', 'songdb', 'videolib', 'albums', 'wishlist']
+let lastTool: LibraryTool | null = null
 /** Pohled „All songs“: všechny písně knihovny v jednom plochém seznamu (issue #19, #21). */
 let lastFlat = false
 /** Historie procházení knihovny (složky a nástroje) pro Zpět / Vpřed — boční
@@ -206,7 +210,7 @@ export function LibraryView(): JSX.Element {
     const last = config.libraryLast
     if (last) {
       lastCwd = typeof last.cwd === 'string' ? last.cwd : ''
-      lastTool = last.tool === 'setlists' || last.tool === 'duplicates' || last.tool === 'songdb' || last.tool === 'videolib' ? last.tool : null
+      lastTool = last.tool && TOOLS.includes(last.tool) ? last.tool : null
       lastFlat = !!last.allSongs && lastCwd === ''
       lastFiltersOpen = !!last.filtersOpen
       restoredPending = lastCwd !== ''
@@ -262,8 +266,8 @@ export function LibraryView(): JSX.Element {
   const [metaFor, setMetaFor] = useState<{ rel: string; title: string } | null>(null)
   const [playlistFor, setPlaylistFor] = useState<string[] | null>(null)
   // Setlisty a duplicity jsou obrazovky knihovny (dřív modální okna).
-  const [tool, setToolState] = useState<'setlists' | 'duplicates' | 'songdb' | 'videolib' | null>(lastTool)
-  const setTool = (t: 'setlists' | 'duplicates' | 'songdb' | 'videolib' | null): void => {
+  const [tool, setToolState] = useState<LibraryTool | null>(lastTool)
+  const setTool = (t: LibraryTool | null): void => {
     lastTool = t
     setToolState(t)
   }
@@ -293,7 +297,7 @@ export function LibraryView(): JSX.Element {
     navPos = to
     navFromHistory.current = true
     const key = navHist[to]
-    if (key.startsWith('tool:')) setTool(key.slice(5) as 'setlists' | 'duplicates' | 'songdb' | 'videolib')
+    if (key.startsWith('tool:')) setTool(key.slice(5) as LibraryTool)
     else if (key === 'all') {
       setTool(null)
       void load('', false, true)
@@ -318,6 +322,8 @@ export function LibraryView(): JSX.Element {
       if (overlayOpen()) return
       // Ani globální handler v App (stejné okno) už krok nesmí zpracovat podruhé.
       e.stopImmediatePropagation()
+      // Inside Albums, Back first returns to the album list.
+      if (step === -1 && albumsBack.current) return albumsBack.current()
       // Za okrajem historie složek pokračuje historie obrazovek (Zpět do hledání…).
       if (!navRef.current(step)) screenGo(step)
     }
@@ -1225,6 +1231,11 @@ export function LibraryView(): JSX.Element {
         if (ctx) {
           setCtx(null)
           e.stopPropagation()
+        } else if (albumsBack.current && !overlayOpen() && !useStore.getState().showSettings) {
+          // Esc on an open menu only closes the menu.
+          if (e.target instanceof HTMLSelectElement) e.target.blur()
+          else albumsBack.current()
+          e.stopPropagation()
         } else if (anyDialog) {
           // Dialog zavírá sám sebe; Escape nesmí přepnout zpět na hledání.
           if (dialog) setDialog(null)
@@ -1382,6 +1393,24 @@ export function LibraryView(): JSX.Element {
           </button>
           <button
             type="button"
+            className={`lv__titem ${tool === 'albums' ? 'lv__titem--on' : ''}`}
+            onClick={() => setTool('albums')}
+            title="See which songs you're missing from an album"
+          >
+            <Icon name="cards" size={15} className="lv__ttool" />
+            <span className="lv__tname">Albums</span>
+          </button>
+          <button
+            type="button"
+            className={`lv__titem ${tool === 'wishlist' ? 'lv__titem--on' : ''}`}
+            onClick={() => setTool('wishlist')}
+            title="Songs you want to find or have made"
+          >
+            <Icon name="list" size={15} className="lv__ttool" />
+            <span className="lv__tname">Wishlist</span>
+          </button>
+          <button
+            type="button"
             className={`lv__titem ${tool === 'setlists' ? 'lv__titem--on' : ''}`}
             onClick={() => setTool('setlists')}
           >
@@ -1480,6 +1509,10 @@ export function LibraryView(): JSX.Element {
 
       {tool === 'videolib' ? (
         <VideoLibraryView />
+      ) : tool === 'albums' ? (
+        <AlbumsView />
+      ) : tool === 'wishlist' ? (
+        <WishlistView />
       ) : tool === 'songdb' ? (
         <SongDbView
           onReveal={(rel) => {

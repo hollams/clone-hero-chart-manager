@@ -14,16 +14,20 @@ export function ToolHead({
   color,
   title,
   sub,
+  back,
   children
 }: {
   icon: IconName
   color: string
   title: string
   sub: string
+  /** Button in front of the title that leads back (YARG additions). */
+  back?: React.ReactNode
   children?: React.ReactNode
 }): JSX.Element {
   return (
     <header className="stv__head ltool__head" style={{ '--sc': color } as React.CSSProperties}>
+      {back}
       <span className="stv__headicon">
         <Icon name={icon} size={22} />
       </span>

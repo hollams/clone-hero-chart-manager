@@ -1,0 +1,179 @@
+/* Albums and wishlist (YARG additions) */
+.alb__back {
+  flex: none;
+  white-space: nowrap;
+}
+.alb__grid {
+  grid-template-columns: minmax(160px, 2fr) minmax(130px, 1.4fr) 60px 104px minmax(220px, 1.3fr) !important;
+}
+.alb__row {
+  width: 100%;
+  background: none;
+  border: 0;
+  padding: 0 12px 0 8px;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+/* 12px like the rows, plus the scrollbar next to them. */
+.alb__grid.sdb__head {
+  padding-left: 8px;
+  padding-right: 22px;
+}
+.alb__none {
+  padding: 24px 8px;
+}
+.alb__sum {
+  font-size: 15px;
+  margin-right: 4px;
+}
+.alb__ed {
+  max-width: 380px;
+}
+.alb__all {
+  margin-left: auto;
+}
+.alb__tracks {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 16px 20px 28px;
+  display: flex;
+  flex-direction: column;
+}
+.alb__track,
+.alb__wish {
+  flex: none;
+  display: grid;
+  align-items: center;
+  column-gap: 12px;
+  min-height: 42px;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  font-size: 13px;
+}
+.alb__track {
+  grid-template-columns: 34px minmax(120px, 1fr) 44px minmax(150px, 0.9fr) 370px;
+}
+.alb__wish {
+  grid-template-columns: minmax(140px, 1.3fr) 104px minmax(90px, 1fr) 150px 262px;
+  min-height: 50px;
+}
+.alb__track:hover,
+.alb__wish:hover {
+  background: var(--row-hover);
+}
+.alb__track--off .alb__name {
+  opacity: 0.55;
+}
+.alb__n,
+.alb__len {
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.alb__name,
+.alb__state,
+.alb__title,
+.alb__by {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.alb__title {
+  font-weight: 600;
+}
+.alb__wish .alb__title,
+.alb__by {
+  display: block;
+}
+.alb__by {
+  font-size: 12px;
+}
+.alb__other {
+  color: var(--accent-2);
+}
+.alb__missing {
+  color: var(--g-drums);
+}
+.alb__acts {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.alb__act {
+  padding: 4px 10px !important;
+  font-size: 12px !important;
+  white-space: nowrap;
+}
+.alb__notes,
+.alb__add input {
+  min-width: 0;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  padding: 5px 8px;
+}
+.alb__notes:focus,
+.alb__add input:focus {
+  outline: 0;
+  border-color: rgba(var(--accent-rgb), 0.6);
+}
+.alb__add {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr auto auto;
+  gap: 8px;
+}
+.alb__cands {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.alb__cand {
+  display: grid;
+  grid-template-columns: minmax(140px, 1.4fr) minmax(120px, 1fr) minmax(120px, 0.7fr);
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.alb__cand:hover {
+  background: var(--panel-hover);
+}
+.alb__candname {
+  font-weight: 600;
+}
+.alb__row:focus-visible,
+.alb__cand:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: -2px;
+}
+@media (max-width: 1250px) {
+  .alb__track {
+    grid-template-columns: 34px minmax(110px, 1fr) minmax(130px, 0.9fr) 350px;
+  }
+  .alb__len {
+    display: none;
+  }
+}
+.alb__inst {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}

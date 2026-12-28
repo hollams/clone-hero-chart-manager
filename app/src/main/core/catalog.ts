@@ -20,7 +20,7 @@ import type {
   SortKey
 } from '../../shared/types'
 import { SORT_DEFAULT_DIR } from '../../shared/types'
-import { ARTIST_SEPARATORS, artistWords, mergeKey, mergeKeyRaw, songKey } from '../../shared/songid'
+import { ARTIST_SEPARATORS, artistWords, mergeBoth, mergeKey, mergeKeyRaw, normText, songKey } from '../../shared/songid'
 import { stripRichTags } from './songmeta'
 
 /** Zdroj řádku v katalogu. */
@@ -881,4 +881,26 @@ export function catalogGenres(limit = 400): { label: string; count: number }[] {
     )
     .all(limit) as { g: string; n: number }[]
   return rows.map((r) => ({ label: r.g, count: r.n }))
+}
+
+/**
+ * Every chart whose artist is one of `artists` (any spelling; "The X" = "X"),
+ * for the album checker and wishlist (YARG additions). Uses the norm_key index,
+ * so it takes milliseconds. The same chart in both databases is listed once.
+ */
+export function chartsByArtist(artists: string[]): SongResult[] {
+  const d = need()
+  const names = new Set<string>()
+  for (const a of artists) {
+    const k = normText(a)
+    if (!k) continue
+    names.add(k)
+    names.add(normText(a.replace(/^\s*the\s+/i, '')) || k)
+    names.add(`the${k}`)
+  }
+  // '}' is the character right after '|', so this is "every key starting with name|".
+  const stmt = d.prepare(`SELECT * FROM charts WHERE norm_key >= ? AND norm_key < ?`)
+  const rows = [...names].flatMap((n) => stmt.all(`${n}|`, `${n}}`) as ChartRow[])
+  const from = (src: string): SongResult[] => rows.filter((r) => r.src === src).map(rowToSong)
+  return mergeBoth(from('rv'), from('en'))
 }

@@ -12,7 +12,26 @@ import { autoDetectDelay, findFfmpeg, pickFfmpeg } from './core/autosync'
 import { cancelBatch, runBatch, saveChecked, undoBatchItem } from './core/batchsync'
 import { makeMix } from './core/mixaudio'
 import { installYtdlp, ytCancel, ytGet, ytSearch, ytStatus } from './core/ytdl'
-import type { BatchItem, BatchOptions, BatchSaveEntry, BatchUndo, YtRequest } from '../shared/types'
+import type { AlbumCandidate, MyInstrument, BatchItem, BatchOptions, BatchSaveEntry, BatchUndo, WishInput, WishKind, YtRequest } from '../shared/types'
+import {
+  addWishes,
+  albumChoices,
+  listAlbums,
+  listWishes,
+  markTrack,
+  myInstrument,
+  openAlbum,
+  openCandidate,
+  refreshAlbum,
+  removeWishes,
+  searchAnyAlbum,
+  setEdition,
+  setMyInstrument,
+  updateWish,
+  wishCsv
+} from './core/albums'
+import { cancelLookups } from './core/musicbrainz'
+import { jobManager } from './core/jobs'
 import { applyDelay, delayLogPath, moveVideoIntoSong, songAudioFiles } from './core/delaysync'
 import {
   forgetVideo,
@@ -31,6 +50,7 @@ import {
   allSongs,
   buildCsv,
   buildYargPlaylist,
+  fillInstruments,
   getSetting,
   lastScanMs,
   rescanFolders,
@@ -52,6 +72,50 @@ export function registerSongDbIpc(): void {
   ipcMain.handle('songdb:list', () => allSongs())
   ipcMain.handle('songdb:get', (_e, abs: string) => allSongs().find((r) => r.abs === abs) ?? null)
   ipcMain.handle('songdb:setSetting', (_e, key: string, value: string) => setSetting(key, value))
+
+  // ── Album checker and wishlist ──
+  ipcMain.handle('albums:instrument', () => myInstrument())
+  ipcMain.handle('albums:setInstrument', (_e, i: MyInstrument) => setMyInstrument(i))
+  ipcMain.handle('albums:list', async () => {
+    await fillInstruments()
+    return listAlbums()
+  })
+  ipcMain.handle('albums:open', (_e, key: string) => openAlbum(key))
+  ipcMain.on('albums:cancel', () => cancelLookups())
+  ipcMain.handle('albums:choices', (_e, key: string) => albumChoices(key))
+  ipcMain.handle('albums:search', (_e, text: string) => searchAnyAlbum(text))
+  ipcMain.handle('albums:pick', (_e, c: AlbumCandidate, key: string | null) => openCandidate(c, key))
+  ipcMain.handle('albums:setEdition', (_e, id: string, releaseId: string, key: string | null) => setEdition(id, releaseId, key))
+  ipcMain.handle('albums:refresh', (_e, id: string, key: string | null) => refreshAlbum(id, key))
+  ipcMain.handle('albums:mark', (_e, id: string, track: string, mark: 'have' | 'ignore' | null) => markTrack(id, track, mark))
+  ipcMain.handle('wishlist:list', async () => {
+    await fillInstruments()
+    return listWishes()
+  })
+  ipcMain.handle('wishlist:add', async (_e, items: WishInput[]) => {
+    await fillInstruments()
+    return addWishes(items)
+  })
+  ipcMain.handle('wishlist:update', (_e, id: number, patch: { kind?: WishKind; notes?: string; done?: boolean }) => updateWish(id, patch))
+  ipcMain.handle('wishlist:remove', (_e, ids: number[]) => removeWishes(ids))
+  ipcMain.handle('wishlist:exportCsv', async (_e, ids: number[]) => {
+    const res = await dialog.showSaveDialog(win() as BrowserWindow, {
+      title: 'Export wishlist to CSV',
+      defaultPath: 'Song wishlist.csv',
+      filters: [{ name: 'CSV', extensions: ['csv'] }]
+    })
+    if (res.canceled || !res.filePath) return null
+    await fsp.writeFile(res.filePath, wishCsv(ids), 'utf-8')
+    return res.filePath
+  })
+  // A finished download goes into the song database right away, so albums and
+  // the wishlist notice it without a rescan.
+  jobManager.on('update', (job: { stage: string; installPath?: string }) => {
+    if (job.stage !== 'done' || !job.installPath || !existsSync(job.installPath)) return
+    void rescanFolders([job.installPath])
+      .then(notifyChanged)
+      .catch((e) => console.warn('[songdb] could not add the download:', e))
+  })
 
   // ── Video library ──
   ipcMain.handle('videolib:list', () => listVideos())

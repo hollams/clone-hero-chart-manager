@@ -11,6 +11,7 @@ import Database from 'better-sqlite3'
 import { createHash, randomUUID } from 'crypto'
 import { existsSync, promises as fsp } from 'fs'
 import { basename, join } from 'path'
+import { chartContent, midContent } from './chartlevels'
 import { findSongFolders } from './library'
 import { extraFolders, songsRoot, toRel } from './roots'
 import { stripRichTags } from './songmeta'
@@ -58,6 +59,12 @@ export function songDb(): Database.Database {
     stems INTEGER, has_art INTEGER, audio_count INTEGER,
     added_ms INTEGER, scanned_ms INTEGER
   )`)
+  try {
+    // Instruments with real notes, "gbdkv" (see chartlevels.ts); NULL = not read yet.
+    d.exec(`ALTER TABLE songs ADD COLUMN insts TEXT`)
+  } catch {
+    /* already there */
+  }
   // Once: re-read folders indexed when kept old videos still counted as the song's.
   if (!d.prepare(`SELECT 1 FROM meta WHERE key = 'previousVideoFix'`).get()) {
     d.exec(`UPDATE songs SET sig = '' WHERE video_count > 1 OR video_file LIKE 'video.previous%'`)
@@ -137,6 +144,56 @@ function diff(txt: string, ...keys: string[]): number | null {
   return null
 }
 
+/** song.ini often gets this wrong, so it comes from the notes themselves. */
+function instsIn(buf: Buffer, name: string): string {
+  try {
+    return (/\.chart$/i.test(name) ? chartContent(buf.toString('utf-8')) : midContent(buf)).insts
+  } catch {
+    return ''
+  }
+}
+
+let filling: Promise<void> | null = null
+const unreadable = new Set<string>()
+
+/**
+ * Reads the instruments of songs that were indexed before the app recorded
+ * them. Quick when there is nothing to do; songs on an unplugged drive are
+ * tried again the next time the app runs.
+ */
+export function fillInstruments(): Promise<void> {
+  if (filling) return filling
+  filling = (async () => {
+    const d = songDb()
+    const todo = (d.prepare(`SELECT abs, chart_file AS f FROM songs WHERE insts IS NULL AND chart_file IS NOT NULL`).all() as { abs: string; f: string }[]).filter(
+      (r) => !unreadable.has(r.abs)
+    )
+    const set = d.prepare(`UPDATE songs SET insts = ? WHERE abs = ?`)
+    let out: [string, string][] = []
+    const flush = (): void => {
+      const rows = out
+      out = []
+      d.transaction(() => rows.forEach((r) => set.run(...r)))()
+    }
+    await Promise.all(
+      Array.from({ length: 8 }, async () => {
+        for (let r = todo.pop(); r; r = todo.pop()) {
+          try {
+            out.push([instsIn(await fsp.readFile(join(r.abs, r.f)), r.f), r.abs])
+            if (out.length >= 200) flush()
+          } catch {
+            unreadable.add(r.abs)
+          }
+        }
+      })
+    )
+    flush()
+  })().finally(() => {
+    filling = null
+  })
+  return filling
+}
+
 async function readFolder(abs: string, f: FolderFacts, prevAdded: number | null): Promise<Record<string, unknown>> {
   let txt = ''
   if (f.iniName) {
@@ -149,12 +206,14 @@ async function readFolder(abs: string, f: FolderFacts, prevAdded: number | null)
   let sha1: string | null = null
   let md5: string | null = null
   let hasVenue = 0
+  let insts: string | null = null
   if (f.chartName) {
     try {
       const buf = await fsp.readFile(join(abs, f.chartName))
       sha1 = createHash('sha1').update(buf).digest('hex').toUpperCase()
       md5 = createHash('md5').update(buf).digest('hex').toUpperCase()
       hasVenue = midiHasTrack(buf, 'VENUE') ? 1 : 0
+      insts = instsIn(buf, f.chartName)
     } catch {
       /* unreadable */
     }
@@ -195,6 +254,7 @@ async function readFolder(abs: string, f: FolderFacts, prevAdded: number | null)
     video_file: video,
     video_count: videos.length,
     has_venue: hasVenue,
+    insts,
     video_start_time: iniInt(txt, 'video_start_time'),
     stems: stems ? 1 : 0,
     has_art: ART_NAMES.some((n) => lowerNames.includes(n)) ? 1 : 0,
@@ -230,7 +290,7 @@ const COLS = [
   'abs', 'rel', 'folder', 'sig', 'title', 'artist', 'album', 'genre', 'charter', 'year', 'length_s',
   'diff_guitar', 'diff_bass', 'diff_drums', 'diff_vocals', 'diff_keys', 'has_ini', 'chart_file',
   'chart_sha1', 'chart_md5', 'video_file', 'video_count', 'has_venue', 'video_start_time', 'stems', 'has_art', 'audio_count',
-  'added_ms', 'scanned_ms'
+  'added_ms', 'scanned_ms', 'insts'
 ]
 
 function upsert(rows: Record<string, unknown>[]): void {
