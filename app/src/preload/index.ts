@@ -31,7 +31,9 @@ import type {
   AlbumCandidate,
   AlbumDetail,
   AlbumOpenResult,
+  LibraryBadges,
   MyInstrument,
+  PartSong,
   OwnedAlbum,
   WishInput,
   WishKind,
@@ -149,6 +151,13 @@ const api = {
     ipcRenderer.invoke('albums:setEdition', id, releaseId, key) as Promise<AlbumDetail>,
   albumsRefresh: (id: string, key: string | null) => ipcRenderer.invoke('albums:refresh', id, key) as Promise<AlbumDetail | null>,
   albumsMark: (id: string, track: string, mark: 'have' | 'ignore' | null) => ipcRenderer.invoke('albums:mark', id, track, mark) as Promise<void>,
+  libraryBadges: () => ipcRenderer.invoke('albums:badges') as Promise<LibraryBadges>,
+  onLibraryBadges: (cb: (b: LibraryBadges) => void) => {
+    const handler = (_e: unknown, b: LibraryBadges): void => cb(b)
+    ipcRenderer.on('albums:badges', handler)
+    return () => ipcRenderer.removeListener('albums:badges', handler)
+  },
+  songsWithoutPart: () => ipcRenderer.invoke('albums:withoutPart') as Promise<{ rows: PartSong[]; catalogReady: boolean }>,
   wishlistList: () => ipcRenderer.invoke('wishlist:list') as Promise<{ rows: WishRow[]; catalogReady: boolean }>,
   wishlistAdd: (items: WishInput[]) => ipcRenderer.invoke('wishlist:add', items) as Promise<number>,
   wishlistUpdate: (id: number, patch: { kind?: WishKind; notes?: string; done?: boolean }) =>

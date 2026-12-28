@@ -65,8 +65,16 @@ Everything below was added on top of the fork. Nothing here changes the original
 - Each song remembers the instrument it was added for ("needs drums"), also in copied and exported lists.
 - A song ticks itself off when it turns up in your library with that part. A live version doesn't tick off a studio one, and songs you
   already had when you added the wish don't count. "Still want it" puts it back.
+- The number beside Wishlist in the Tools menu is how many wanted songs have a chart with the part they need. It updates
+  when the chart catalog does. The "Chart available" filter shows those songs.
 - "Copy list" and "Export CSV" use the songs shown, for example only the "Get made" ones.
 - Finished downloads now go into the song database right away, without a rescan.
+
+## Without drums (Library > Tools > Without drums)
+- Songs you only have without your instrument (the name follows **My instrument**), and the charts that do have it.
+  Songs you also have in a copy with the part are left out, and so are charts of another version, such as a live one.
+- "By the same charter" means the only charts found are by whoever made yours, so it may be the same chart, listed wrongly.
+- Downloading a chart adds it next to the one you have; the old one isn't replaced or removed.
 
 ## Building a real app
 - Run `BUILD-APP.cmd` (repo root). It runs `npm run dist:yarg` and opens `app\dist`.

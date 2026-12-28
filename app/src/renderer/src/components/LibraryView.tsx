@@ -11,7 +11,8 @@ import { SongDbView } from './SongDbView'
 import { VideoLibraryView } from './VideoLibraryView'
 import { AlbumsView, albumsBack } from './AlbumsView'
 import { WishlistView } from './WishlistView'
-import type { LibraryTool } from '../../../shared/types'
+import { WithoutPartView } from './WithoutPartView'
+import type { LibraryBadges, LibraryTool } from '../../../shared/types'
 import { DuplicatesView } from './DuplicatesView'
 import { Icon, type IconName } from './Icon'
 import { InstrumentDifficulty } from './InstrumentDifficulty'
@@ -114,7 +115,7 @@ const CARD_ROW_COMPACT = 60
 const VIRT_MIN = 120
 const VIRT_OVERSCAN = 8
 /** Otevřený nástroj knihovny (Setlists / Duplicates) — přežije přepnutí do hledání. */
-const TOOLS: LibraryTool[] = ['setlists', 'duplicates', 'songdb', 'videolib', 'albums', 'wishlist']
+const TOOLS: LibraryTool[] = ['setlists', 'duplicates', 'songdb', 'videolib', 'albums', 'wishlist', 'noparts']
 let lastTool: LibraryTool | null = null
 /** Pohled „All songs“: všechny písně knihovny v jednom plochém seznamu (issue #19, #21). */
 let lastFlat = false
@@ -271,6 +272,11 @@ export function LibraryView(): JSX.Element {
     lastTool = t
     setToolState(t)
   }
+  // Charts ready for the wishlist, counted again when the chart catalog has been updated.
+  const [badges, setBadges] = useState<LibraryBadges | null>(null)
+  const catalogSync = useStore((s) => `${s.catalogStatus?.lastSync ?? 0} ${s.catalogStatus?.sources.rv.ready} ${s.catalogStatus?.sources.en.ready}`)
+  useEffect(() => window.api.onLibraryBadges(setBadges), [])
+  useEffect(() => void window.api.libraryBadges().then(setBadges, () => undefined), [catalogSync])
   const [detail, setDetail] = useState<SongDetail | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [revealActive, setRevealActive] = useState<string | null>(null)
@@ -1408,6 +1414,20 @@ export function LibraryView(): JSX.Element {
           >
             <Icon name="list" size={15} className="lv__ttool" />
             <span className="lv__tname">Wishlist</span>
+            {badges?.wishesReady ? (
+              <span className="alb__badge" title={`${badges.wishesReady} wanted song${badges.wishesReady === 1 ? ' has' : 's have'} a chart available`}>
+                {badges.wishesReady}
+              </span>
+            ) : null}
+          </button>
+          <button
+            type="button"
+            className={`lv__titem ${tool === 'noparts' ? 'lv__titem--on' : ''}`}
+            onClick={() => setTool('noparts')}
+            title="Songs you have, but not with your instrument, and the charts that do have it"
+          >
+            <Icon name="levels" size={15} className="lv__ttool" />
+            <span className="lv__tname">Without {badges && badges.part !== 'any' ? badges.part : 'my part'}</span>
           </button>
           <button
             type="button"
@@ -1513,6 +1533,8 @@ export function LibraryView(): JSX.Element {
         <AlbumsView />
       ) : tool === 'wishlist' ? (
         <WishlistView />
+      ) : tool === 'noparts' ? (
+        <WithoutPartView />
       ) : tool === 'songdb' ? (
         <SongDbView
           onReveal={(rel) => {

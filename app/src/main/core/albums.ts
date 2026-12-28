@@ -13,8 +13,10 @@ import type {
   AlbumOpenResult,
   AlbumTrackRow,
   ChartHit,
+  LibraryBadges,
   MyInstrument,
   OwnedAlbum,
+  PartSong,
   SongResult,
   WishInput,
   WishKind,
@@ -133,6 +135,7 @@ interface Song {
   album: string
   year: number | null
   sha1: string | null
+  charter: string | null
   /** Instruments with notes ("gbdkv"); empty or null = couldn't tell. */
   insts: string | null
   guitar: number | null
@@ -145,7 +148,7 @@ interface Song {
 function songs(): Song[] {
   const rows = db()
     .prepare(
-      `SELECT abs, title, artist, album, year, chart_sha1 AS sha1, insts, diff_guitar AS guitar, diff_bass AS bass,
+      `SELECT abs, title, artist, album, year, chart_sha1 AS sha1, charter, insts, diff_guitar AS guitar, diff_bass AS bass,
         diff_drums AS drums, diff_keys AS keys, diff_vocals AS vocals FROM songs`
     )
     .all() as Song[]
@@ -239,6 +242,63 @@ export function listAlbums(): OwnedAlbum[] {
 const catalogReady = (): boolean => {
   const s = getCatalogStatus().sources
   return s.rv.ready || s.en.ready
+}
+
+/** For the Tools menu. Uses the list itself, so songs that have arrived are ticked off first. */
+export function libraryBadges(): LibraryBadges {
+  return { part: myInstrument(), wishesReady: listWishes().rows.filter((r) => r.doneMs === null && r.charts.some((c) => c.plays)).length }
+}
+
+const plainName = (s: string | null): string => stripRichTags(s ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+
+/** Songs you only have without your instrument, with the charts that do have it. */
+export async function songsWithoutPart(): Promise<{ rows: PartSong[]; catalogReady: boolean }> {
+  const inst = myInstrument()
+  const ready = catalogReady()
+  if (inst === 'any') return { rows: [], catalogReady: ready }
+  const all = songs()
+  const good = new SongIndex(all.filter((s) => plays(s, inst)))
+  const seen = new Set<string>()
+  const mine = all.filter((s) => {
+    if (!s.title || !s.artist || plays(s, inst)) return false
+    const want = titleKey(s.title)
+    if (good.find(want).some(({ song, key }) => key.variant === want.variant && artistMatches(song.artist, s.artist))) return false
+    // Two copies without the part are still one song to find.
+    const k = `${plainName(s.artist)}|${trackKey(s.title)}`
+    return !seen.has(k) && !!seen.add(k)
+  })
+  const wishes = db().prepare(`SELECT id, artist, title FROM wishlist WHERE done_ms IS NULL`).all() as { id: number; artist: string; title: string }[]
+  // By artist, a few at a time, so the app stays responsive when there are thousands.
+  const byArtist = new Map<string, Song[]>()
+  for (const s of mine) {
+    const k = plainName(s.artist)
+    byArtist.set(k, [...(byArtist.get(k) ?? []), s])
+  }
+  const groups = [...byArtist.values()]
+  const rows: PartSong[] = []
+  for (let i = 0; i < groups.length; i += 25) {
+    const part = groups.slice(i, i + 25).flat()
+    const { index } = chartIndex([...new Set(part.map((s) => s.artist))])
+    for (const s of part) {
+      const hits = chartsOf(index, s.artist, s.title, inst)
+      const fit = hits.filter((c) => c.plays && !c.variant)
+      const own = plainName(s.charter)
+      const others = fit.filter((c) => !own || plainName(c.song.charter) !== own)
+      rows.push({
+        abs: s.abs,
+        title: s.title,
+        artist: s.artist,
+        album: s.album,
+        charts: (others.length ? others : fit).slice(0, 30),
+        otherCharts: hits.length > 0,
+        sameCharter: fit.length > 0 && !others.length,
+        wishId: wishes.find((w) => trackKey(w.title) === trackKey(s.title) && artistMatches(w.artist, s.artist))?.id ?? null
+      })
+    }
+    await new Promise((r) => setImmediate(r))
+  }
+  rows.sort((a, b) => a.artist.localeCompare(b.artist, undefined, { sensitivity: 'base' }) || a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))
+  return { rows, catalogReady: ready }
 }
 
 type Chart = { title: string; artist: string; album: string; song: SongResult }

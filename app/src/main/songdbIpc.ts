@@ -16,6 +16,7 @@ import type { AlbumCandidate, MyInstrument, BatchItem, BatchOptions, BatchSaveEn
 import {
   addWishes,
   albumChoices,
+  libraryBadges,
   listAlbums,
   listWishes,
   markTrack,
@@ -27,6 +28,7 @@ import {
   searchAnyAlbum,
   setEdition,
   setMyInstrument,
+  songsWithoutPart,
   updateWish,
   wishCsv
 } from './core/albums'
@@ -65,6 +67,21 @@ function win(): BrowserWindow | undefined {
 
 function notifyChanged(): void {
   win()?.webContents.send('songdb:changed')
+  pushBadges()
+}
+
+/** Tells the Tools menu, soon and once, after anything that can change its count. */
+let badgeTimer: NodeJS.Timeout | null = null
+function pushBadges(): void {
+  if (badgeTimer) clearTimeout(badgeTimer)
+  badgeTimer = setTimeout(() => {
+    badgeTimer = null
+    try {
+      win()?.webContents.send('albums:badges', libraryBadges())
+    } catch (e) {
+      console.warn('[wishlist] could not count ready charts:', e)
+    }
+  }, 150)
 }
 
 export function registerSongDbIpc(): void {
@@ -75,7 +92,18 @@ export function registerSongDbIpc(): void {
 
   // ── Album checker and wishlist ──
   ipcMain.handle('albums:instrument', () => myInstrument())
-  ipcMain.handle('albums:setInstrument', (_e, i: MyInstrument) => setMyInstrument(i))
+  ipcMain.handle('albums:setInstrument', (_e, i: MyInstrument) => {
+    setMyInstrument(i)
+    pushBadges()
+  })
+  ipcMain.handle('albums:badges', async () => {
+    await fillInstruments()
+    return libraryBadges()
+  })
+  ipcMain.handle('albums:withoutPart', async () => {
+    await fillInstruments()
+    return songsWithoutPart()
+  })
   ipcMain.handle('albums:list', async () => {
     await fillInstruments()
     return listAlbums()
@@ -94,10 +122,17 @@ export function registerSongDbIpc(): void {
   })
   ipcMain.handle('wishlist:add', async (_e, items: WishInput[]) => {
     await fillInstruments()
+    pushBadges()
     return addWishes(items)
   })
-  ipcMain.handle('wishlist:update', (_e, id: number, patch: { kind?: WishKind; notes?: string; done?: boolean }) => updateWish(id, patch))
-  ipcMain.handle('wishlist:remove', (_e, ids: number[]) => removeWishes(ids))
+  ipcMain.handle('wishlist:update', (_e, id: number, patch: { kind?: WishKind; notes?: string; done?: boolean }) => {
+    updateWish(id, patch)
+    pushBadges()
+  })
+  ipcMain.handle('wishlist:remove', (_e, ids: number[]) => {
+    removeWishes(ids)
+    pushBadges()
+  })
   ipcMain.handle('wishlist:exportCsv', async (_e, ids: number[]) => {
     const res = await dialog.showSaveDialog(win() as BrowserWindow, {
       title: 'Export wishlist to CSV',

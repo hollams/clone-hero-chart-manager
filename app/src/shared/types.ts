@@ -612,6 +612,10 @@ export interface RendererApi {
   albumsSetEdition(id: string, releaseId: string, key: string | null): Promise<AlbumDetail>
   albumsRefresh(id: string, key: string | null): Promise<AlbumDetail | null>
   albumsMark(id: string, track: string, mark: 'have' | 'ignore' | null): Promise<void>
+  libraryBadges(): Promise<LibraryBadges>
+  onLibraryBadges(cb: (b: LibraryBadges) => void): () => void
+  /** Songs you have, but only without your instrument. */
+  songsWithoutPart(): Promise<{ rows: PartSong[]; catalogReady: boolean }>
   wishlistList(): Promise<{ rows: WishRow[]; catalogReady: boolean }>
   /** Returns how many were added (ones already on the list are skipped). */
   wishlistAdd(items: WishInput[]): Promise<number>
@@ -1058,7 +1062,29 @@ export type BatchUpdate =
 
 // ── Album checker and wishlist (YARG additions) ──
 
-export type LibraryTool = 'setlists' | 'duplicates' | 'songdb' | 'videolib' | 'albums' | 'wishlist'
+export type LibraryTool = 'setlists' | 'duplicates' | 'songdb' | 'videolib' | 'albums' | 'wishlist' | 'noparts'
+
+/** What the Tools menu shows beside Wishlist and in the name of the "Without drums" list. */
+export interface LibraryBadges {
+  part: MyInstrument
+  /** Wanted songs that have a chart with the part they need. */
+  wishesReady: number
+}
+
+/** A song you only have without your instrument. */
+export interface PartSong {
+  abs: string
+  title: string
+  artist: string
+  album: string
+  /** Charts of the same version that list your instrument. */
+  charts: ChartHit[]
+  /** There are charts, but none lists your instrument. */
+  otherCharts: boolean
+  /** The only charts found are by the charter of the one you have, so it may be the same chart. */
+  sameCharter: boolean
+  wishId: number | null
+}
 
 /** The part you play; albums and the wishlist only count songs that have it. */
 export type MyInstrument = 'any' | 'guitar' | 'bass' | 'drums' | 'keys' | 'vocals'

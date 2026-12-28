@@ -11350,6 +11350,12 @@ svg.lvfolder-ico {
   font-family: var(--font-body);
   position: relative;
 }
+/* No folder list in narrow windows (see .lv), so there is no second column. */
+@media (max-width: 980px) {
+  .ltool {
+    grid-column: 1 / -1;
+  }
+}
 .ltool__head {
   flex: none;
 }
