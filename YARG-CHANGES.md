@@ -20,7 +20,8 @@ Everything below was added on top of the fork. Nothing here changes the original
 - Video on the left, song audio on the right (pick which audio file). Same hotkeys as the old tool:
   Ctrl+F1 mark video, Ctrl+F2 mark audio, Ctrl+F3 save, Ctrl+F4 move video only, Ctrl+F5 clear, Esc close.
 - Delay = video time − audio time. Fine-tune in 10/50 ms steps; **Preview sync** plays both together
-  (full mix of all audio tracks).
+  (full mix of all audio tracks). A hint under the delay says which way to go: **−** when the video is ahead of the song,
+  **+** when it is behind. With Split L/R on, it goes by which speaker you hear first (left = video, right = song).
 - Save writes `video_start_time` to song.ini (byte-safe, so accented names survive; optional song.ini.bak)
   and moves the video in as `video.<ext>`. An existing video is kept as `video.previous.<ext>`
   (then `video.previous-2.<ext>`, and so on, so none is overwritten).

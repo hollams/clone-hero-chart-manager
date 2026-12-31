@@ -854,8 +854,8 @@ export function VideoSyncDialog({ songAbs: initialSong, videoPath: initialVideo,
           <div className="vs__delay">
             <span className="ltool__label">Delay</span>
             <div className="vs__delayrow">
-              <button type="button" disabled={delay === null} onClick={() => setDelay((d) => (d ?? 0) - 50)}>−50</button>
-              <button type="button" disabled={delay === null} onClick={() => setDelay((d) => (d ?? 0) - 10)}>−10</button>
+              <button type="button" disabled={delay === null} onClick={() => setDelay((d) => (d ?? 0) - 50)} title="Video is ahead of the song: show it 50 ms later">−50</button>
+              <button type="button" disabled={delay === null} onClick={() => setDelay((d) => (d ?? 0) - 10)} title="Video is ahead of the song: show it 10 ms later">−10</button>
               <input
                 className="vs__delayval"
                 type="number"
@@ -864,8 +864,8 @@ export function VideoSyncDialog({ songAbs: initialSong, videoPath: initialVideo,
                 onChange={(e) => setDelay(e.target.value === '' ? null : Math.round(Number(e.target.value)))}
               />
               <span className="vs__dim">ms</span>
-              <button type="button" disabled={delay === null} onClick={() => setDelay((d) => (d ?? 0) + 10)}>+10</button>
-              <button type="button" disabled={delay === null} onClick={() => setDelay((d) => (d ?? 0) + 50)}>+50</button>
+              <button type="button" disabled={delay === null} onClick={() => setDelay((d) => (d ?? 0) + 10)} title="Video is behind the song: show it 10 ms sooner">+10</button>
+              <button type="button" disabled={delay === null} onClick={() => setDelay((d) => (d ?? 0) + 50)} title="Video is behind the song: show it 50 ms sooner">+50</button>
             </div>
             {previewButton('Preview')}
             <button
@@ -877,7 +877,6 @@ export function VideoSyncDialog({ songAbs: initialSong, videoPath: initialVideo,
             >
               Split L/R
             </button>
-            <span className="vs__hint">video time − audio time</span>
           </div>
           <div className="vs__actions">
             <button
@@ -905,6 +904,16 @@ export function VideoSyncDialog({ songAbs: initialSong, videoPath: initialVideo,
             <button type="button" className="lib__btn" onClick={clear}>
               Clear  Ctrl+F5
             </button>
+          </div>
+          {/* Raising the delay plays a later point of the video, so the video moves ahead. */}
+          <div className={`vs__way ${previewing ? 'vs__way--on' : ''}`} title="Delay = video time − audio time">
+            <span>
+              {split ? 'Hear the left speaker (video) first?' : 'Video ahead of the song?'} Press <kbd>−</kbd>
+            </span>
+            <span>
+              {split ? 'Hear the right speaker (song) first?' : 'Video behind the song?'} Press <kbd>+</kbd>
+            </span>
+            {split ? null : <span className="vs__dim">Can’t tell which is first? Turn on Split L/R.</span>}
           </div>
           <div className="vs__checks">
             <label className="vs__check">
