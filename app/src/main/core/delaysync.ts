@@ -9,6 +9,7 @@ import { app } from 'electron'
 import { existsSync, promises as fsp } from 'fs'
 import { basename, dirname, extname, join } from 'path'
 import type { ReplacedVideo, SyncAudioFile } from '../../shared/types'
+import { replaceFile } from './inifile'
 import { closeVideoStreams } from './localvideo'
 
 const AUDIO_EXT = ['.ogg', '.opus', '.mp3', '.wav']
@@ -51,14 +52,14 @@ export function delayLogPath(): string {
  * Edit song.ini without touching any other byte. Reading as latin1 maps every
  * byte to one character, so UTF-8 and Windows-1252 files (accented artist
  * names) come back out exactly as they went in; only a UTF-16 file needs its
- * own handling.
+ * own handling. The file is replaced in one step, so it is never half written.
  */
 async function editIni(ini: string, edit: (text: string) => string): Promise<void> {
   const buf = await fsp.readFile(ini)
   const utf16 = buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe
   const text = utf16 ? buf.toString('utf16le') : buf.toString('latin1')
   const out = edit(text)
-  await fsp.writeFile(ini, utf16 ? Buffer.from(out, 'utf16le') : Buffer.from(out, 'latin1'))
+  await replaceFile(ini, utf16 ? Buffer.from(out, 'utf16le') : Buffer.from(out, 'latin1'))
 }
 
 const START_LINE = /^[ \t]*video_start_time[ \t]*=.*(\r?\n)?/gim
@@ -101,21 +102,39 @@ export async function applyDelay(
 /**
  * Move a file, waiting a little if a player still holds it (like VLC in the
  * C# tool), and copying when it's on another drive (e.g. H: → C:). Never
- * overwrites a file that's already there.
+ * overwrites a file that's already there. If it fails, the original is where
+ * it was and nothing is left at the destination.
  */
 async function moveFile(from: string, to: string): Promise<void> {
   if (existsSync(to)) throw new Error(`Something is already at ${to}`)
   closeVideoStreams(from)
+  try {
+    return await whileBusy(() => fsp.rename(from, to))
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EXDEV') throw e
+  }
+  // Another drive: copy under a temporary name, so a half copy never looks like the video.
+  const part = `${to}.part`
+  try {
+    await whileBusy(() => fsp.copyFile(from, part))
+    await whileBusy(() => fsp.rename(part, to))
+  } catch (e) {
+    await fsp.rm(part, { force: true }).catch(() => {})
+    throw e
+  }
+  try {
+    await whileBusy(() => fsp.unlink(from))
+  } catch (e) {
+    await fsp.rm(to, { force: true }) // the original is still there: undo the copy
+    throw e
+  }
+}
+
+/** Run a file operation, trying again for 3 s while another program holds the file. */
+async function whileBusy(job: () => Promise<void>): Promise<void> {
   for (let attempt = 0; ; attempt++) {
     try {
-      try {
-        await fsp.rename(from, to)
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== 'EXDEV') throw e
-        await fsp.copyFile(from, to)
-        await fsp.unlink(from)
-      }
-      return
+      return await job()
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code
       if ((code === 'EBUSY' || code === 'EPERM') && attempt < 15) {
@@ -164,7 +183,12 @@ export async function moveVideoIntoSong(videoAbs: string, songAbs: string): Prom
     }
     await moveFile(videoAbs, target)
   } catch (e) {
-    await restoreReplaced(replaced).catch(() => {})
+    try {
+      await restoreReplaced(replaced)
+    } catch {
+      const kept = replaced.map((r) => basename(r.keptAs)).join(', ')
+      throw new Error(`${e instanceof Error ? e.message : String(e)}. The song's own video couldn't be renamed back; it is still in the song folder as ${kept}`)
+    }
     throw e
   }
   return { target, replaced }

@@ -8,6 +8,7 @@ import { createWriteStream, mkdirSync } from 'fs'
 import { join } from 'path'
 import { Readable, Transform } from 'stream'
 import { pipeline } from 'stream/promises'
+import { portableName } from '../../shared/foldertemplate'
 
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
@@ -50,7 +51,8 @@ function extractFolderId(url: string): string | null {
 }
 
 function sanitizeFileName(name: string): string {
-  return name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim() || 'file'
+  // portableName also drops trailing dots, so ".." can't be used as a name.
+  return portableName(name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim()) || 'file'
 }
 
 export interface DriveEntry {
@@ -345,12 +347,19 @@ export async function downloadTo(
   return { fileName: null } // sem se nedojde (druhý pokus vždy vrátí nebo vyhodí)
 }
 
-/** Odhadne název souboru z URL (bez query). */
+/**
+ * Odhadne název souboru z URL (bez query).
+ *
+ * The link can come from anyone who uploads a chart, and %5C / %2F decode to
+ * path separators, so the result is cleaned to a plain file name: otherwise
+ * "..%5C..%5Cx.bat" would be written outside the download's temp folder.
+ */
 export function guessFileName(url: string): string {
   try {
     const u = new URL(url)
     const base = u.pathname.split('/').filter(Boolean).pop() || 'download'
-    return decodeURIComponent(base)
+    const name = decodeURIComponent(base)
+    return /[^.\s]/.test(name) ? sanitizeFileName(name) : 'download'
   } catch {
     return 'download'
   }

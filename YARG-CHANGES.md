@@ -77,6 +77,15 @@ Everything below was added on top of the fork. Nothing here changes the original
 - "By the same charter" means the only charts found are by whoever made yours, so it may be the same chart, listed wrongly.
 - Downloading a chart adds it next to the one you have; the old one isn't replaced or removed.
 
+## Safety fixes (apply to the whole app)
+- A download can't be written outside its temp folder, whatever the link's file name says.
+- A video move that fails partway (disk full, file locked) leaves both videos as they were.
+- `song.ini` is always replaced in one step. Editing details keeps the file's own encoding, so accents in older files
+  survive, and a file that can't be read right now is left alone instead of being started over.
+- `config.json` is replaced in one step too, and the last good one is kept as `config.backup.json`. A damaged file is set
+  aside as `config.damaged.json`, the backup is used, and the app says so.
+- `npm test` (from `app`) checks all of this; the tests are in `app/test` and only use temporary folders.
+
 ## Building a real app
 - Run `BUILD-APP.cmd` (repo root). It runs `npm run dist:yarg` and opens `app\dist`.
 - Uses `app/build/electron-builder.yarg.cjs`: product name "Yarg Chart Manager", installer plus portable,

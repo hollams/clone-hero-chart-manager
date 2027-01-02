@@ -584,8 +584,8 @@ export function libReveal(relItem: string): void {
 }
 
 // ── Metadata (song.ini) ───────────────────────────────────────────────
-export function libReadMeta(relItem: string): Promise<SongMeta> {
-  return readSongMeta(safeAbs(relItem))
+export async function libReadMeta(relItem: string): Promise<SongMeta> {
+  return readSongMeta(safeAbs(relItem), true)
 }
 export function libWriteMeta(relItem: string, fields: SongMeta): Promise<void> {
   return writeSongMeta(safeAbs(relItem), fields)

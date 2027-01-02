@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { SongMeta } from '../../../shared/types'
-import { errMsg } from '../../../shared/errors'
+import { errMsg, userMsg } from '../../../shared/errors'
 
 const FIELDS: { key: keyof SongMeta; label: string }[] = [
   { key: 'name', label: 'Title' },
@@ -32,7 +32,8 @@ export function SongMetaDialog({
     void window.api
       .libReadMeta(rel)
       .then((m) => !cancelled && setFields(m))
-      .catch(() => !cancelled && setFields({}))
+      // No blank fields here: saving them would wipe the real ones.
+      .catch((e) => !cancelled && setError(`Couldn't read song.ini, so it can't be edited right now: ${userMsg(e)}`))
     return () => {
       cancelled = true
     }
@@ -58,7 +59,7 @@ export function SongMetaDialog({
         <p className="metadlg__head">
           Edit metadata <span className="metadlg__sub">{title}</span>
         </p>
-        {fields === null ? (
+        {fields === null && error ? null : fields === null ? (
           <p className="wn__muted">Loading…</p>
         ) : (
           <div className="metadlg__grid">

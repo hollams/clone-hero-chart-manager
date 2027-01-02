@@ -18,12 +18,13 @@ Run everything from `app/`:
 npm install
 npm run dev          # electron-vite with hot reload
 npm run typecheck    # both projects; or typecheck:node (main) / typecheck:web (renderer)
+npm test             # regression tests; npm test -- safety runs only files with that name
 npm run build        # bundles into app/out
 npm run dist:yarg    # installer + portable .exe in app/dist (BUILD-APP.cmd does the same)
 ```
 
 - Use `dist:yarg`, not `dist`/`dist:portable`. Those are upstream's builds: original name and app ID, auto-update from upstream, and a catalog seed that takes minutes to crawl.
-- There is no linter and no unit test suite; `typecheck` is the standard check. `scripts/e2e-test.mjs` is an upstream network test that looks for 7-Zip in a folder this repo doesn't have.
+- Tests are `app/test/*.test.ts`. `test/run.cjs` bundles them with esbuild and runs them on Electron's Node with a stand-in for `electron`; use only temporary folders, never the user's data. There is no linter. `scripts/e2e-test.mjs` is an upstream network test that looks for 7-Zip in a folder this repo doesn't have.
 - If install fails on a very new Node version, run `app/fix-install.cmd`.
 
 ### Running and testing safely
@@ -70,6 +71,7 @@ New worker threads need their own entry in `electron.vite.config.ts`.
 
 - YARG identifies songs by uppercase **SHA1** of the chart file, Clone Hero by uppercase **MD5**. YARG playlists are `.json`; Clone Hero setlists are a binary `.setlist` format documented at the top of `core/playlists.ts`.
 - Which instruments a song has is read from the notes (`chartlevels.ts`), not `song.ini`, whose difficulty values are often wrong.
+- Read and write `song.ini` through `core/inifile.ts` (encodings, one-step replace). Some readers still do their own parsing.
 - When replacing a video, the old one is kept as `video.previous.<ext>`; those files don't count as the song's video.
 
 ## Not in git

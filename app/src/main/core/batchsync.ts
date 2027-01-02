@@ -37,9 +37,13 @@ async function saveOne(songAbs: string, videoPath: string | null, delayMs: numbe
     await applyDelay(songAbs, delayMs, 0, opts.backup)
   } catch (e) {
     if (movedTo && videoPath) {
-      await moveVideoBack(movedTo, videoPath)
-        .then(() => restoreReplaced(replaced))
-        .catch(() => {})
+      try {
+        await moveVideoBack(movedTo, videoPath)
+        await restoreReplaced(replaced)
+      } catch (back) {
+        const why = (x: unknown): string => (x instanceof Error ? x.message : String(x))
+        throw new Error(`${why(e)}. The video couldn't be put back either (${why(back)}); look in ${songAbs}`)
+      }
     }
     throw e
   }

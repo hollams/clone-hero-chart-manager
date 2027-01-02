@@ -1,7 +1,7 @@
 // Jednoduché perzistentní nastavení v JSON souboru v userData.
 
 import { app } from 'electron'
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs'
 import { homedir } from 'os'
 import { dirname, join } from 'path'
 import { DEFAULT_FOLDER_TEMPLATE } from '../../shared/foldertemplate'
@@ -12,6 +12,82 @@ let cached: AppConfig | null = null
 
 function configPath(): string {
   return join(app.getPath('userData'), 'config.json')
+}
+
+// ── Damaged settings file (YARG additions) ─────────────────────────────────
+// Falling back to the defaults would point the app at another Songs folder and
+// the next save would make that permanent. So every good file is kept as a
+// backup when the app starts, and a damaged one is set aside, not overwritten.
+
+let problem: string | null = null
+/** What to tell the user when the settings couldn't be read normally. */
+export function configProblem(): string | null {
+  return problem
+}
+
+const backupPath = (): string => join(app.getPath('userData'), 'config.backup.json')
+
+/** Replace a file in one step, so a crash or full disk can't cut it off. */
+function writeWhole(path: string, text: string): void {
+  const tmp = `${path}.tmp`
+  try {
+    writeFileSync(tmp, text, 'utf-8')
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return renameSync(tmp, path)
+      } catch (e) {
+        // A virus scanner can hold the file for a moment.
+        if (attempt >= 10) throw e
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
+      }
+    }
+  } catch (e) {
+    rmSync(tmp, { force: true })
+    throw e
+  }
+}
+
+function parseConfig(raw: string): Partial<AppConfig> {
+  const c = JSON.parse(raw)
+  if (!c || typeof c !== 'object' || Array.isArray(c)) throw new Error('not a settings file')
+  return c
+}
+
+/** Saved settings, from the backup if need be; null on a first start. */
+function readSaved(): Partial<AppConfig> | null {
+  const path = configPath()
+  let raw: string | null = null
+  try {
+    raw = readFileSync(path, 'utf-8')
+    const good = parseConfig(raw)
+    try {
+      if (!existsSync(backupPath()) || readFileSync(backupPath(), 'utf-8') !== raw) writeWhole(backupPath(), raw)
+    } catch (e) {
+      console.warn('[config] could not update the backup:', e)
+    }
+    return good
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
+    console.warn('[config] settings could not be read:', e)
+  }
+  const aside = join(app.getPath('userData'), 'config.damaged.json')
+  let kept = ''
+  try {
+    if (raw !== null) {
+      writeFileSync(aside, raw, 'utf-8')
+      kept = `\n\nThe damaged file was kept as ${aside}`
+    }
+  } catch (e) {
+    console.warn('[config] could not keep the damaged file:', e)
+  }
+  try {
+    const old = parseConfig(readFileSync(backupPath(), 'utf-8'))
+    problem = `Your settings file couldn't be read, so the app is using the backup from the last time it started. Anything you changed in Settings since then may need setting again.${kept}`
+    return old
+  } catch {
+    problem = `Your settings file couldn't be read and there is no backup, so the app is using its default settings. Check your Songs folder in Settings before downloading or scanning.${kept}`
+    return null
+  }
 }
 
 /**
@@ -237,18 +313,15 @@ function defaults(): AppConfig {
 export function getConfig(): AppConfig {
   if (cached) return cached
   const def = defaults()
-  let result: AppConfig
-  try {
-    const raw = readFileSync(configPath(), 'utf-8')
-    const parsed = JSON.parse(raw)
+  let result: AppConfig = def
+  const parsed = readSaved()
+  if (parsed) {
     result = { ...def, ...parsed, hotkeys: { ...def.hotkeys, ...parsed.hotkeys } }
     // Nástroje (onyx, 7z) jsou přibalené → přibalená/detekovaná cesta má VŽDY
     // přednost před uloženou (jinak by stará cesta na 7-Zip 9.20 přebíjela
     // moderní 7-Zip). Uloženou cestu použijeme jen když detekce selže.
     if (def.onyxPath) result.onyxPath = def.onyxPath
     if (def.c3BinDir) result.c3BinDir = def.c3BinDir
-  } catch {
-    result = def
   }
   cached = result
   return result
@@ -283,6 +356,6 @@ export function setConfig(patch: Partial<AppConfig>): AppConfig {
   cached = next
   const dir = app.getPath('userData')
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-  writeFileSync(configPath(), JSON.stringify(next, null, 2), 'utf-8')
+  writeWhole(configPath(), JSON.stringify(next, null, 2))
   return next
 }

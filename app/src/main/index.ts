@@ -1,6 +1,6 @@
 // Vstupní bod main procesu.
 
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, dialog } from 'electron'
 import { existsSync, rmSync } from 'fs'
 import { join } from 'path'
 import { registerIpc, stopGamePoll } from './ipc'
@@ -11,6 +11,7 @@ import { destroyReminder } from './reminder'
 import { createTray, destroyTray } from './tray'
 import { initAutoUpdate } from './core/autoupdate'
 import { getCurrentReleaseNotes } from './core/update'
+import { configProblem } from './core/config'
 import { isMac, isWin } from './core/platform'
 import { handleAudioProtocol, registerAudioScheme } from './core/localaudio'
 import { handleVideoProtocol } from './core/localvideo'
@@ -61,6 +62,8 @@ if (!app.requestSingleInstanceLock()) {
     setupAppMenu()
     registerIpc()
     createOverlay()
+    const problem = configProblem()
+    if (problem) void dialog.showMessageBox({ type: 'warning', title: 'Yarg Chart Manager', message: 'Settings problem', detail: problem })
     createTray()
     registerHotkeys()
     initAutoUpdate(getOverlay)

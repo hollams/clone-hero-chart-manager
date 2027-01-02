@@ -3,6 +3,7 @@
 
 import { promises as fsp } from 'fs'
 import { join } from 'path'
+import { encodeIni, iniValue, readIni, replaceFile, type IniText } from './inifile'
 import type { InstrumentDifficulties, SongMeta } from '../../shared/types'
 
 /**
@@ -25,18 +26,23 @@ export const META_FIELDS: (keyof SongMeta)[] = [
   'charter'
 ]
 
-/** Přečte metadata ze `song.ini` ve složce písně (abs cesta). Chybí-li, vrátí prázdné. */
-export async function readSongMeta(folderAbs: string): Promise<SongMeta> {
+/**
+ * Přečte metadata ze `song.ini` ve složce písně (abs cesta). Chybí-li, vrátí prázdné.
+ * `mustRead` = throw when the file exists but can't be read, for the editor:
+ * blank fields would otherwise be saved over the real ones.
+ */
+export async function readSongMeta(folderAbs: string, mustRead = false): Promise<SongMeta> {
   let txt: string
   try {
-    txt = await fsp.readFile(join(folderAbs, 'song.ini'), 'utf-8')
-  } catch {
+    txt = (await readIni(join(folderAbs, 'song.ini'))).text
+  } catch (e) {
+    if (mustRead && (e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
     return {}
   }
   const meta: SongMeta = {}
   for (const f of META_FIELDS) {
-    const m = new RegExp(`^\\s*${f}\\s*=\\s*(.*)$`, 'im').exec(txt)
-    if (m) meta[f] = m[1].trim()
+    const v = iniValue(txt, f)
+    if (v !== undefined) meta[f] = v
   }
   return meta
 }
@@ -48,12 +54,16 @@ export async function readSongMeta(folderAbs: string): Promise<SongMeta> {
  */
 export async function writeSongMeta(folderAbs: string, fields: SongMeta): Promise<void> {
   const iniPath = join(folderAbs, 'song.ini')
-  let txt: string
+  let file: IniText
   try {
-    txt = await fsp.readFile(iniPath, 'utf-8')
-  } catch {
-    txt = '[Song]\n'
+    file = await readIni(iniPath)
+  } catch (e) {
+    // Only a missing file may be started from scratch. One that is locked or
+    // unreadable right now would otherwise be replaced, losing everything in it.
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
+    file = { text: '[Song]\n', encoding: 'utf8' }
   }
+  const txt = file.text
   const eol = txt.includes('\r\n') ? '\r\n' : '\n'
   const lines = txt.split(/\r?\n/)
 
@@ -82,9 +92,7 @@ export async function writeSongMeta(folderAbs: string, fields: SongMeta): Promis
   }
 
   // Atomický zápis (tmp + rename), ať pád uprostřed zápisu nezanechá useknutý soubor.
-  const tmp = iniPath + '.tmp'
-  await fsp.writeFile(tmp, lines.join(eol), 'utf-8')
-  await fsp.rename(tmp, iniPath)
+  await replaceFile(iniPath, encodeIni({ ...file, text: lines.join(eol) }))
 }
 
 /** Obal alba jako data URI (album.png/jpg/jpeg/webp), nebo null. */
@@ -113,12 +121,11 @@ export async function readSongInfo(
 ): Promise<(Omit<import('../../shared/types').LibSongInfo, 'rel'> & { unrated: string[] }) | null> {
   let txt: string
   try {
-    txt = await fsp.readFile(join(folderAbs, 'song.ini'), 'utf-8')
+    txt = (await readIni(join(folderAbs, 'song.ini'))).text
   } catch {
     return null
   }
-  const g = (k: string): string | undefined =>
-    new RegExp(`^\\s*${k}\\s*=\\s*(.*)$`, 'im').exec(txt)?.[1]?.trim()
+  const g = (k: string): string | undefined => iniValue(txt, k)
   // Tier: <=0 nebo chybí = nezahráno (konzistentní s vyhledáváním).
   const diff = (k: string): number | undefined => {
     const v = g(k)
