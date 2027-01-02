@@ -1,3 +1,20 @@
+# Yarg Chart Manager
+
+This is a YARG version of [Clone Hero Chart Manager](https://github.com/xlzipx/clone-hero-chart-manager).
+It keeps everything in the original app and adds:
+
+- a searchable **song database** of your library, with YARG playlist export
+- a **video library** and built-in **video sync**, including automatic sync for many songs at once
+- an **album checker** that shows which songs you're missing, and a **wishlist** for finding them
+- a list of songs you have **without drums** (or another instrument) that have a chart with them
+
+See [YARG-CHANGES.md](YARG-CHANGES.md) for the full list.
+
+To build this version on Windows, run `BUILD-APP.cmd`. The installer ends up in `app\dist`.
+The website and download links below are for the original app and don't include these additions.
+
+---
+
 <p align="center">
   <a href="https://chartmanager.app/" title="Open the Chart Manager website">
     <img alt="Chart Manager, a desktop app for Clone Hero and YARG charts" width="880" src="docs/img/readme-hero.webp" />
