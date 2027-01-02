@@ -267,11 +267,12 @@ export function registerSongDbIpc(): void {
     const safe = name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '').trim() || 'Playlist'
     const res = await dialog.showSaveDialog(win() as BrowserWindow, {
       title: 'Save YARG playlist',
-      defaultPath: lastDir ? join(lastDir, `${safe}.yargplaylist`) : `${safe}.yargplaylist`,
-      filters: [{ name: 'YARG playlist', extensions: ['yargplaylist'] }]
+      defaultPath: lastDir ? join(lastDir, `${safe}.json`) : `${safe}.json`,
+      filters: [{ name: 'YARG playlist', extensions: ['json'] }]
     })
     if (res.canceled || !res.filePath) return null
-    const path = res.filePath.toLowerCase().endsWith('.yargplaylist') ? res.filePath : res.filePath + '.yargplaylist'
+    // YARG only lists .json files from its playlists folder.
+    const path = res.filePath.replace(/\.(yargplaylist|json)$/i, '') + '.json'
     await fsp.writeFile(path, json, 'utf-8')
     setSetting('yargPlaylistDir', dirname(path))
     setSetting('yargPlaylistAuthor', author)

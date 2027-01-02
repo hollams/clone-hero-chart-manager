@@ -7,7 +7,7 @@ Everything below was added on top of the fork. Nothing here changes the original
   Rescans are incremental, and are skipped if one finished in the last 10 minutes (the Rescan button forces one).
   A drive that is unplugged keeps its songs in the list instead of wiping them.
 - Search, sort and filters, including a **Has venue** chip (the chart has a VENUE track; tagged "· venue" in the Video column).
-- Export a YARG playlist (JSON of chart hashes) or a CSV.
+- Export a YARG playlist (a `.json` file of chart hashes, for YARG's `playlists` folder) or a CSV.
 
 ## Video filters
 - No video, Has video, No delay set, Video in library, **Multiple videos** (shows a ×N badge),
